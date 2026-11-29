@@ -49,4 +49,27 @@ describe('Loan and advance types', () => {
     const loanType = await f.agent.post('/api/v1/loan-types').send(personal);
     expect((await f.agent.post('/api/v1/advances').send({ ...body, type_id: loanType.body.data.id, instalments: 3, employee_id: f.employees.B })).status).toBe(422);
   });
+
+  it('records who lent: us or a named client, kept apart in the list and correctable later', async () => {
+    const t = await f.agent.post('/api/v1/loan-types').send({ ...personal, one_at_a_time: false });
+    const base = { employee_id: f.employees.C, type_id: t.body.data.id, principal: R(12000), months: 6, started_on: '2026-09-01' };
+    const ours = await f.agent.post('/api/v1/loans').send(base);
+    expect(ours.status, JSON.stringify(ours.body)).toBe(201);
+    expect((await f.agent.post('/api/v1/loans').send({ ...base, lender: 'CLIENT' })).status).toBe(422);
+    const client = await f.agent.post('/api/v1/loans').send({ ...base, lender: 'CLIENT', lender_name: 'Tulfa Industries' });
+    expect(client.status, JSON.stringify(client.body)).toBe(201);
+    expect(await prisma.loan.findUniqueOrThrow({ where: { id: ours.body.data.id } })).toMatchObject({ lender: 'OURS', lender_name: null });
+
+    const list = (await f.agent.get('/api/v1/advances-loans')).body.data;
+    expect(list.totals.by_lender).toEqual(expect.arrayContaining([
+      expect.objectContaining({ lender: 'OURS', outstanding: R(12000), active: 1 }),
+      expect.objectContaining({ lender: 'CLIENT', lender_name: 'Tulfa Industries', outstanding: R(12000), active: 1 }),
+    ]));
+    const onlyClients = (await f.agent.get('/api/v1/advances-loans').query({ 'filter[lender]': 'CLIENT' })).body.data.rows;
+    expect(onlyClients.map((r) => r.id)).toEqual([client.body.data.id]);
+
+    const moved = await f.agent.patch(`/api/v1/loans/${ours.body.data.id}/lender`).send({ lender: 'CLIENT', lender_name: 'Tulfa Industries' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect((await f.agent.get('/api/v1/lenders')).body.data.clients).toContain('Tulfa Industries');
+  });
 });

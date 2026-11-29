@@ -656,6 +656,17 @@ export const exclusionSchema = z.object({ employee_id: uuid, reason: z.string().
 
 export const markPaidSchema = z.object({ payment_ref: z.string().min(3).max(100) }).strict();
 
+/** Who lent: us, or a client company (named). Payroll recovers both the same way. */
+export const LOAN_LENDERS = ['OURS', 'CLIENT'];
+const lenderFields = {
+  lender: z.enum(LOAN_LENDERS).default('OURS'),
+  lender_name: z.string().trim().min(2).max(120).nullable().optional(),
+};
+const clientNamed = [(v) => v.lender !== 'CLIENT' || !!v.lender_name, { message: 'Name the client company that lent it', path: ['lender_name'] }];
+
+/** Change who lent an existing loan or advance; recovery is unchanged. */
+export const loanLenderSchema = z.object(lenderFields).strict().refine(...clientNamed);
+
 export const advanceCreateSchema = z
   .object({
     employee_id: uuid,
@@ -667,9 +678,11 @@ export const advanceCreateSchema = z
     type_id: uuid.optional(),
     /** EQUAL_INSTALMENTS types: how many */
     instalments: z.number().int().min(1).max(120).optional(),
+    ...lenderFields,
   })
   .strict()
-  .refine((v) => v.type_id || v.instalment, { message: 'Enter the instalment', path: ['instalment'] });
+  .refine((v) => v.type_id || v.instalment, { message: 'Enter the instalment', path: ['instalment'] })
+  .refine(...clientNamed);
 
 export const loanCreateSchema = z
   .object({
@@ -681,9 +694,11 @@ export const loanCreateSchema = z
     type_id: uuid.optional(),
     /** FIXED_AMOUNT types: the monthly instalment */
     instalment: paise.min(1).optional(),
+    ...lenderFields,
   })
   .strict()
-  .refine((v) => v.type_id || (v.loan_type && v.months), { message: 'Choose a loan type', path: ['type_id'] });
+  .refine((v) => v.type_id || (v.loan_type && v.months), { message: 'Choose a loan type', path: ['type_id'] })
+  .refine(...clientNamed);
 
 /** A loan or advance type and its limits. */
 export const loanTypeSchema = z

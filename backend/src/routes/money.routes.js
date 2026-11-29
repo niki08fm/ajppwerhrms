@@ -10,6 +10,9 @@ moneyRouter.get('/advances-loans', requirePerm('salary.read'), moneyController.l
 moneyRouter.post('/advances', requirePerm('salary.write'), moneyController.createAdvance);
 moneyRouter.post('/loans', requirePerm('salary.write'), moneyController.createLoan);
 moneyRouter.post('/loans/preview', requirePerm('salary.read'), moneyController.previewLoan);
+moneyRouter.patch('/loans/:id/lender', requirePerm('salary.write'), moneyController.setLoanLender);
+moneyRouter.patch('/advances/:id/lender', requirePerm('salary.write'), moneyController.setAdvanceLender);
+moneyRouter.get('/lenders', requirePerm('salary.read'), moneyController.listLenders);
 moneyRouter.get('/loan-types', requirePerm('salary.read'), moneyController.listLoanTypes);
 moneyRouter.post('/loan-types', requirePerm('setup.write'), moneyController.createLoanType);
 moneyRouter.patch('/loan-types/:id', requirePerm('setup.write'), moneyController.updateLoanType);
