@@ -13,7 +13,9 @@ import { Card } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/form';
 import { Checkbox, Dialog, TabsContent, TabsList, TabsRoot } from '@/components/ui/overlay';
 import { SalaryPreviewPanel, useSalaryPreview } from '../../components/people/SalaryPreview';
-import { agreement, SalaryAmountFields, StatutoryChoice } from '../../components/people/SalaryEntry';
+import { agreement, SalaryAmountFields, STATUTORY_DEFAULTS, StatutoryChoice, statutoryBody } from '../../components/people/SalaryEntry';
+
+const withoutStatutory = (f) => Object.fromEntries(Object.entries(f).filter(([k]) => !(k in STATUTORY_DEFAULTS)));
 import { hasPaise } from '../../components/people/SalaryDisplay';
 import { refreshEmployeePay } from '../../components/people/profile-tabs/SalaryHistory';
 
@@ -334,8 +336,7 @@ function IssueOfferDialog({ onClose }) {
     structure_id: '',
     mode: 'GROSS',
     amount: '',
-    pf_enabled: true,
-    esi_enabled: true,
+    ...STATUTORY_DEFAULTS,
     join_by: '',
     valid_till: in14,
     pt_state: 'Andhra Pradesh',
@@ -344,12 +345,12 @@ function IssueOfferDialog({ onClose }) {
   const [errors, setErrors] = useState({});
   const set = (k, v) => {
     setF((x) => ({ ...x, [k]: v }));
-    if (['mode', 'amount', 'structure_id', 'gender', 'pt_state', 'join_by', 'pf_enabled', 'esi_enabled'].includes(k)) setChosen(undefined);
+    if (['mode', 'amount', 'structure_id', 'gender', 'pt_state', 'join_by', 'pf_enabled', 'eps_enabled', 'esi_enabled', 'pt_applicable'].includes(k)) setChosen(undefined);
   };
-  const previewArgs = { ...agreement(f.mode, f.amount), structure_id: f.structure_id, gender: f.gender, pt_state: f.pt_state, date: f.join_by || undefined, pf_enabled: f.pf_enabled, esi_enabled: f.esi_enabled, chosen_gross: chosen };
+  const previewArgs = { ...agreement(f.mode, f.amount), structure_id: f.structure_id, gender: f.gender, pt_state: f.pt_state, date: f.join_by || undefined, pf_enabled: f.pf_enabled, eps_enabled: f.pf_enabled && f.eps_enabled, esi_enabled: f.esi_enabled, pt_applicable: f.pt_applicable, chosen_gross: chosen };
   const pv = useSalaryPreview(previewArgs, !!f.structure_id);
   const save = useMutation({
-    mutationFn: () => api.post('/offers', { ...f, join_by: f.join_by || null, ...agreement(f.mode, f.amount), esi_enabled: f.esi_enabled && (pv.data?.esi_within_ceiling ?? true), ...(chosen ? { chosen_gross: chosen } : {}) }),
+    mutationFn: () => api.post('/offers', { ...withoutStatutory(f), join_by: f.join_by || null, ...agreement(f.mode, f.amount), ...statutoryBody(f, pv.data), ...(chosen ? { chosen_gross: chosen } : {}) }),
     onSuccess: async (r) => {
       toast.success(`Offer ${r.data.ref} issued. The letter's figures are frozen.`);
       qc.invalidateQueries({ queryKey: ['offers'] });
@@ -441,7 +442,7 @@ function IssueOfferDialog({ onClose }) {
           </Field>
           <SalaryAmountFields label="Offered as" mode={f.mode} annual={f.amount} onMode={(v) => set('mode', v)} onAnnual={(v) => set('amount', v)} error={errors.amount} />
           <div className="col-span-2">
-            <StatutoryChoice pf={f.pf_enabled} onPf={(v) => set('pf_enabled', v)} preview={pv.data} />
+            <StatutoryChoice value={f} onChange={set} preview={pv.data} error={errors?.pt_exempt_reason} />
           </div>
           <Field label="Joining date" hint="Optional. Give it now, or when onboarding starts.">{(id) => <Input id={id} type="date" value={f.join_by} onChange={(e) => set('join_by', e.target.value)} />}</Field>
           <Field label="Offer valid till">{(id) => <Input id={id} type="date" value={f.valid_till} onChange={(e) => set('valid_till', e.target.value)} />}</Field>

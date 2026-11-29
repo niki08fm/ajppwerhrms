@@ -63,12 +63,15 @@ describe('ESI follows the gross in force at the contribution-period start', () =
     expect(october.result.lines.some((line) => line.code === 'ESI')).toBe(false);
   });
 
-  it('needs no switch: a gross within the ceiling has ESI even with the old switch off', async () => {
+  it('on by default within the ceiling; an employee switched off has no ESI', async () => {
     const db = database([salary('only', 'structure', '2025-01-01', null, pay(20000))], { structure: components(50) });
-    const august = await payslip(db, '2026-08', { esi_enabled: false });
-    expect(august.esi.applicable).toBe(true);
-    expect(august.result.esi_wage).toBe(R(20000));
-    expect(august.result.lines.find((line) => line.code === 'ESI').amount).toBe(R(150));
+    const on = await payslip(db, '2026-08');
+    expect(on.esi.applicable).toBe(true);
+    expect(on.result.esi_wage).toBe(R(20000));
+    expect(on.result.lines.find((line) => line.code === 'ESI').amount).toBe(R(150));
+    const off = await payslip(db, '2026-08', { esi_enabled: false });
+    expect(off.esi.applicable).toBe(false);
+    expect(off.result.lines.some((line) => line.code === 'ESI')).toBe(false);
   });
 
   it('a gross above the ceiling at the period start has no ESI', async () => {

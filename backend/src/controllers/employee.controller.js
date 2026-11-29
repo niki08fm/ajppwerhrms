@@ -169,9 +169,13 @@ const createSchema = employeeCoreSchema
     pf_enabled: z.boolean().optional(),
     eps_enabled: z.boolean().optional(),
     esi_enabled: z.boolean().optional(),
+    /** Professional tax: on by default; off needs a reason (e.g. a state without PT, disability). */
+    pt_applicable: z.boolean().optional(),
+    pt_exempt_reason: z.string().trim().min(3).max(200).nullable().optional(),
     identity: employeeIdentitySchema.optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => b.pt_applicable !== false || b.pt_exempt_reason, { message: 'Give the reason professional tax does not apply.', path: ['pt_exempt_reason'] });
 
 function identityData(i) {
   const out = {};
@@ -230,7 +234,7 @@ export const createEmployee = asyncHandler(async (req, res) => {
         joined_on: toDbDate(b.joined_on),
         status: b.status,
         activated_at: b.status === 'ACTIVE' ? new Date() : null,
-        statutory: { create: { pt_state: b.pt_state, tax_regime_code: b.tax_regime_code, pf_enabled: b.pf_enabled ?? true, eps_enabled: b.eps_enabled ?? true, esi_enabled: (b.esi_enabled ?? true) && preview.esi_within_ceiling } },
+        statutory: { create: { pt_state: b.pt_state, tax_regime_code: b.tax_regime_code, pf_enabled: b.pf_enabled ?? true, eps_enabled: b.eps_enabled ?? true, esi_enabled: (b.esi_enabled ?? true) && preview.esi_within_ceiling, pt_applicable: b.pt_applicable ?? true, pt_exempt_reason: b.pt_applicable === false ? b.pt_exempt_reason : null } },
         identity: { create: identityData(b.identity ?? {}) },
         salaries: {
           create: {
@@ -338,6 +342,7 @@ const previewSchema = z
     pf_enabled: z.boolean().optional(),
     eps_enabled: z.boolean().optional(),
     esi_enabled: z.boolean().optional(),
+    pt_applicable: z.boolean().optional(),
   })
   .strict()
   .refine((b) => !b.salary_id || b.employee_id, { message: 'Choose an employee for a saved salary preview.', path: ['employee_id'] });
@@ -361,7 +366,7 @@ export const getSalaryPreview = asyncHandler(async (req, res) => {
     date: b.date ?? today(),
     gender: b.gender ?? e?.gender ?? 'MALE',
     pt_state: b.pt_state ?? st?.pt_state ?? 'Andhra Pradesh',
-    pt_applicable: st?.pt_applicable,
+    pt_applicable: b.pt_applicable ?? st?.pt_applicable,
     pf_enabled: b.pf_enabled ?? st?.pf_enabled,
     eps_enabled: b.eps_enabled ?? st?.eps_enabled,
     pf_restrict_to_ceiling: st?.pf_restrict_to_ceiling,
@@ -639,17 +644,17 @@ export const updateStatutory = asyncHandler(async (req, res) => {
     }
   }
   if (b.pt_applicable === true) data.pt_exempt_reason = null;
-  // ESI can be switched on only for someone eligible: selected wages within the ceiling, or still
+  // ESI can be switched on only for someone eligible: monthly gross within the ceiling, or still
   // covered for the current contribution period.
   if (b.esi_enabled === true && !before.esi_enabled) {
     const now = today();
     const sal = await salaryOn(prisma, e.id, asOfDate(e, now));
     const rates = await ratesOn(prisma, now);
     const covered = before.esi_locked_until && fromDbDate(before.esi_locked_until) >= now;
-    const components = sal ? await structureComponents(prisma, sal.structure_id) : null;
+    const components = sal ? await structureComponents(prisma, sal.structure_id, now) : null;
     const esiWage = sal ? expandStructure(components, sal.monthly_gross, ctcBasisOf(sal, components, before, rates)).esi_base : 0;
     if (sal && esiWage > rates.esi.ceiling && !covered) {
-      throw new AppError('VALIDATION', `${e.name} is not eligible for ESI: the selected ESI wages are above the ${formatINR(rates.esi.ceiling)} ceiling.`, 422, 'esi_enabled');
+      throw new AppError('VALIDATION', `${e.name} is not eligible for ESI: the monthly gross is above the ${formatINR(rates.esi.ceiling)} ceiling.`, 422, 'esi_enabled');
     }
   }
   const { actor, ip } = who(req);

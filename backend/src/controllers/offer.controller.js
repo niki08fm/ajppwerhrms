@@ -120,7 +120,7 @@ export const createOffer = asyncHandler(async (req, res) => {
         pay_group_id: b.pay_group_id,
         joined_on: b.join_by ? toDbDate(b.join_by) : null,
         status: 'OFFER',
-        statutory: { create: { pt_state: b.pt_state, pf_enabled: b.pf_enabled ?? true, eps_enabled: b.eps_enabled ?? true, esi_enabled: (b.esi_enabled ?? true) && preview.esi_within_ceiling } },
+        statutory: { create: { pt_state: b.pt_state, pf_enabled: b.pf_enabled ?? true, eps_enabled: b.eps_enabled ?? true, esi_enabled: (b.esi_enabled ?? true) && preview.esi_within_ceiling, pt_applicable: b.pt_applicable ?? true, pt_exempt_reason: b.pt_applicable === false ? b.pt_exempt_reason : null } },
         identity: { create: {} },
       },
     });

@@ -192,4 +192,27 @@ describe('EPS in payroll snapshots and ECR reports', () => {
     expect(await pfReport()).toEqual(before);
     expect((await payrollSnapshot()).meta).not.toHaveProperty('eps_wage');
   });
+
+  it('takes ESI and professional tax choices when someone is added: ESI on by default when eligible, PT off needs a reason', async () => {
+    const common = { gender: 'FEMALE', phone: '9000000001', department_id: f.deptId,
+      designation: 'Operator', pay_group_id: f.payGroupId, joined_on: '2026-08-01',
+      status: 'ACTIVE', pt_state: 'Andhra Pradesh',
+      salary: { mode: 'GROSS', amount: R(18000), structure_id: f.structureId } };
+    const add = (name, extra) => f.agent.post('/api/v1/employees').send({ ...common, name, ...extra });
+
+    const byDefault = await add('ESI default', {});
+    expect(byDefault.status, JSON.stringify(byDefault.body)).toBe(201);
+    expect(await savedStatutory(byDefault.body.data.id)).toMatchObject({ esi_enabled: true, pt_applicable: true, pt_exempt_reason: null });
+
+    const off = await add('ESI and PT off', { esi_enabled: false, pt_applicable: false, pt_exempt_reason: 'Disability certificate on file' });
+    expect(off.status, JSON.stringify(off.body)).toBe(201);
+    expect(await savedStatutory(off.body.data.id)).toMatchObject({ esi_enabled: false, pt_applicable: false, pt_exempt_reason: 'Disability certificate on file' });
+
+    const noReason = await add('PT off without reason', { pt_applicable: false });
+    expect(noReason.status).toBe(422);
+
+    const above = await add('Above the ESI ceiling', { salary: { ...common.salary, amount: R(30000) }, esi_enabled: true });
+    expect(above.status, JSON.stringify(above.body)).toBe(201);
+    expect((await savedStatutory(above.body.data.id)).esi_enabled).toBe(false);
+  });
 });

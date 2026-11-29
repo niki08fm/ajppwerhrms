@@ -184,9 +184,13 @@ describe('TDS', () => {
 });
 
 describe('ESI follows gross, by contribution period', () => {
-  it('applies when gross at the period start is within the ceiling, with no switch to tick', () => {
-    const april = esiEligibility({ esi_enabled: false, date: '2026-04-30', fixed_gross_at_block_start: R(20000), esi_locked_until: null }, RATES.esi);
+  it('applies by default when gross at the period start is within the ceiling; switched off, it does not', () => {
+    const april = esiEligibility({ date: '2026-04-30', fixed_gross_at_block_start: R(20000), esi_locked_until: null }, RATES.esi);
     expect(april).toMatchObject({ applicable: true, esi_locked_until: '2026-09-30' });
+    expect(esiEligibility({ esi_enabled: false, date: '2026-04-30', fixed_gross_at_block_start: R(20000), esi_locked_until: null }, RATES.esi).applicable).toBe(false);
+    // Switched off after ESI was paid in the period: it continues to the period's end.
+    expect(esiEligibility({ esi_enabled: false, date: '2026-06-30', fixed_gross_at_block_start: R(20000), esi_locked_until: '2026-09-30' }, RATES.esi).applicable).toBe(true);
+    expect(esiEligibility({ esi_enabled: false, date: '2026-10-31', fixed_gross_at_block_start: R(20000), esi_locked_until: '2026-09-30' }, RATES.esi).applicable).toBe(false);
     expect(esiEligibility({ date: '2026-04-30', fixed_gross_at_block_start: R(21000), esi_locked_until: null }, RATES.esi).applicable).toBe(true);
     expect(esiEligibility({ date: '2026-04-30', fixed_gross_at_block_start: R(21000) + 100, esi_locked_until: null }, RATES.esi).applicable).toBe(false);
   });

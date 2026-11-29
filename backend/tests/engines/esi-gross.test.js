@@ -34,10 +34,11 @@ describe('ESI wages are the whole monthly gross', () => {
     expect(warnings.join(' ')).not.toMatch(/ESI/);
   });
 
-  it('the salary preview turns ESI on by gross alone', () => {
+  it('the salary preview has ESI within the ceiling when it is on, and none when switched off', () => {
     const base = { mode: 'GROSS', components: STANDARD_STRUCTURE, pf: { pf_enabled: true, pf_restrict_to_ceiling: true, vpf_pct: 0 }, pt: { pt_applicable: false }, pt_slabs: [],
-      rates: payslipInput().rates, declarations: {}, regime: payslipInput().tax.regime, esi_enabled: false };
+      rates: payslipInput().rates, declarations: {}, regime: payslipInput().tax.regime };
     expect(salaryPreview({ ...base, amount: R(21000) })).toMatchObject({ esi_within_ceiling: true, esi: { employee: R(158) } });
     expect(salaryPreview({ ...base, amount: R(21001) })).toMatchObject({ esi_within_ceiling: false, esi: { employee: 0 } });
+    expect(salaryPreview({ ...base, amount: R(21000), esi_enabled: false })).toMatchObject({ esi_within_ceiling: true, esi: { employee: 0, employer: 0 } });
   });
 });

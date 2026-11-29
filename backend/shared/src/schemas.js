@@ -415,12 +415,15 @@ export const offerCreateSchema = z
     valid_till: isoDate,
     pt_state: z.string().min(1),
     chosen_gross: paise.optional(),
-    /** EPS defaults on with PF. ESI eligibility uses the structure's selected ESI wages. */
+    /** PF and EPS default on. ESI defaults on when the gross is within the ceiling. PT defaults on. */
     pf_enabled: z.boolean().optional(),
     eps_enabled: z.boolean().optional(),
     esi_enabled: z.boolean().optional(),
+    pt_applicable: z.boolean().optional(),
+    pt_exempt_reason: z.string().trim().min(3).max(200).nullable().optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => b.pt_applicable !== false || b.pt_exempt_reason, { message: 'Give the reason professional tax does not apply.', path: ['pt_exempt_reason'] });
 
 /** Revoke an open or accepted offer; the reason stays on record. */
 export const offerRevokeSchema = z.object({ reason: z.string().trim().min(3).max(200) }).strict();
