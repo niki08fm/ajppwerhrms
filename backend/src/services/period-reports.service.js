@@ -2,6 +2,7 @@ import { addMonths, COMPANIES, companyOf, formatYearMonth, lastOfMonth, ymOf } f
 import { n, toDbDate, fromDbDate } from '../utils/dbDates.js';
 import { AppError } from '../utils/errors.js';
 import { buildReport } from './reports.service.js';
+import { loanReport } from './loan-report.service.js';
 import { NO_SITE, sharesOf, siteDays } from './analysis.service.js';
 
 /*
@@ -30,6 +31,7 @@ export const PERIOD_REPORTS = [
   { key: 'department', label: 'By department', group: 'Analysis' },
   { key: 'settlements', label: 'Settlements', group: 'Analysis' },
   { key: 'adhoc', label: 'One-time adjustments', group: 'Analysis' },
+  { key: 'loans', label: 'Loans and advances', group: 'Money' },
 ];
 
 const MAX_MONTHS = 36;
@@ -186,6 +188,12 @@ export async function buildPeriodReport(db, from, to, key, opts = {}) {
   // People reports: from employee records, whether or not payroll ran.
   if (key === 'joiners' || key === 'exits') return { ...head, ...(await peopleReport(db, from, to, key, company, scope)), notes: [] };
   if (key === 'revisions') return { ...head, ...(await revisionsReport(db, from, to, company, scope)), notes: ['Salary changes that take effect in the period. A joining salary is not a revision; restating an agreement with pay unchanged is left out.'] };
+
+  // Loans: every loan and advance, with what was recovered before, in and after the period.
+  if (key === 'loans') {
+    const r = await loanReport(db, from, to, { company: opts.company, ids: scope?.ids ?? null, lender: opts.lender, lender_name: opts.lender_name });
+    return { ...head, ...r, notes: [...(note ? [note] : []), ...r.notes] };
+  }
 
   if (!periods.length) return { ...head, columns: [], rows: [], notes: [note ?? 'No payroll has been run in this period.'], empty: true };
 

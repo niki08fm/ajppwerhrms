@@ -491,6 +491,13 @@ export const listReports = asyncHandler(async (_req, res) => {
   res.json({ data: REPORTS });
 });
 
+/** The loans report's lender filter: OURS, CLIENT, and optionally one client's name. */
+function lenderParams(q) {
+  return z
+    .object({ lender: z.enum(['OURS', 'CLIENT']).optional(), lender_name: z.string().trim().min(1).max(120).optional() })
+    .parse({ lender: q.lender || undefined, lender_name: q.lender_name || undefined });
+}
+
 export const getReport = asyncHandler(async (req, res) => {
   const ym = ymParam(req.params.ym);
   const key = req.params.name;
@@ -498,7 +505,7 @@ export const getReport = asyncHandler(async (req, res) => {
   const format = req.query.format || 'json';
   const wantsPii = format !== 'json' && can(req, 'pii.read');
   const company = companyParam(req.query.company);
-  const report = await buildReport(prisma, ym, key, { pii: wantsPii, company });
+  const report = await buildReport(prisma, ym, key, { pii: wantsPii, company, ...lenderParams(req.query) });
   if (report.pii && wantsPii) await auditReq(req, { action: 'pii.read', entity_type: 'report', entity_id: null, detail: { report: key, period: ym, rows: report.rows.length } });
   if (format === 'json') {
     const q = req.query.q?.toLowerCase();
@@ -561,7 +568,7 @@ export const getPeriodReport = asyncHandler(async (req, res) => {
   const company = companyParam(req.query.company);
   const filters = z.object({ department_id: z.string().uuid().optional(), site_id: z.union([z.string().uuid(), z.literal('none')]).optional() })
     .parse({ department_id: req.query.department_id || undefined, site_id: req.query.site_id || undefined });
-  const report = await buildPeriodReport(prisma, from, to, key, { pii: wantsPii, company, ...filters });
+  const report = await buildPeriodReport(prisma, from, to, key, { pii: wantsPii, company, ...filters, ...lenderParams(req.query) });
   const q = req.query.q?.toLowerCase();
   const filtered = q
     ? { ...report, rows: report.rows.filter((r) => String(r.name ?? '').toLowerCase().includes(q) || String(r.code ?? '').toLowerCase().includes(q)) }

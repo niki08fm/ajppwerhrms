@@ -16,6 +16,7 @@ import { EmptyState, ErrorState, SkeletonRows } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/form';
+import { useLenders } from '@/pages/payroll/Money';
 
 /*
  * The report center: every payroll report over a period of months, added up, plus joiners,
@@ -168,7 +169,11 @@ export default function ReportCenter() {
   const company = sp.get('company') ?? '';
   const department = sp.get('department') ?? '';
   const site = sp.get('site') ?? '';
+  const lender = sp.get('lender') ?? '';
   const lk = useLookups();
+  const lenders = useLenders();
+  // OURS, CLIENT (every client) or CLIENT:<name>.
+  const lenderQs = report !== 'loans' || !lender ? {} : lender.startsWith('CLIENT:') ? { lender: 'CLIENT', lender_name: lender.slice(7) } : { lender };
   const [customFrom, setCustomFrom] = useState(sp.get('from') ?? addMonths(now, -3));
   const [customTo, setCustomTo] = useState(sp.get('to') ?? addMonths(now, -1));
   const [from, to] = preset === 'custom' ? [customFrom, customTo] : PRESETS.find((p) => p.key === preset).range(now);
@@ -183,8 +188,8 @@ export default function ReportCenter() {
   const list = useQuery({ queryKey: ['period-reports'], queryFn: () => api.get('/reports/period').then((r) => r.data), staleTime: Infinity });
   const valid = /^\d{4}-\d{2}$/.test(from) && /^\d{4}-\d{2}$/.test(to) && from <= to;
   const r = useQuery({
-    queryKey: ['period-report', report, from, to, company, department, site, q],
-    queryFn: () => api.get(`/reports/period/${report}`, { from, to, company: company || undefined, department_id: department || undefined, site_id: site || undefined, q: q || undefined }).then((x) => x.data),
+    queryKey: ['period-report', report, from, to, company, department, site, lenderQs, q],
+    queryFn: () => api.get(`/reports/period/${report}`, { from, to, company: company || undefined, department_id: department || undefined, site_id: site || undefined, ...lenderQs, q: q || undefined }).then((x) => x.data),
     enabled: valid,
     placeholderData: (prev) => (prev?.key === report ? prev : undefined),
   });
@@ -194,7 +199,7 @@ export default function ReportCenter() {
     setExportError(null);
     setExporting(format);
     try {
-      const qs = new URLSearchParams({ from, to, format, ...(company ? { company } : {}), ...(department ? { department_id: department } : {}), ...(site ? { site_id: site } : {}), ...(q ? { q } : {}) });
+      const qs = new URLSearchParams({ from, to, format, ...(company ? { company } : {}), ...(department ? { department_id: department } : {}), ...(site ? { site_id: site } : {}), ...lenderQs, ...(q ? { q } : {}) });
       await download(`/reports/period/${report}?${qs}`, `report-${report}-${from}${to !== from ? `-to-${to}` : ''}.${format}`);
     } catch (e) {
       setExportError(errorMessage(e));
@@ -244,6 +249,14 @@ export default function ReportCenter() {
           <option value="">All sites</option>
           {(lk.data?.sites ?? []).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
         </Select>
+        {report === 'loans' && (
+          <Select className="w-full sm:w-48" aria-label="Lent by" value={lender} onChange={(e) => set({ lender: e.target.value })}>
+            <option value="">Any lender</option>
+            <option value="OURS">Lent by {lenders.data?.ours ?? 'us'}</option>
+            <option value="CLIENT">Lent by any client</option>
+            {(lenders.data?.clients ?? []).map((c) => <option key={c} value={`CLIENT:${c}`}>Lent by {c}</option>)}
+          </Select>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-col gap-3">
@@ -319,6 +332,7 @@ function ReportTable({ rep, q }) {
           ))}
         </div>
       )}
+      {rep.key === 'loans' && Array.isArray(rep.extra?.by_lender) && rep.extra.by_lender.length > 0 && <LoanLenders rows={rep.extra.by_lender} single={rep.period?.from === rep.period?.to} />}
       {rep.key === 'pt' && Array.isArray(rep.extra?.by_state) && (
         <div className="flex flex-wrap gap-2 px-3 pt-3">
           {rep.extra.by_state.map((s) => (
@@ -335,7 +349,7 @@ function ReportTable({ rep, q }) {
         <DataTable
           columns={cols}
           rows={rep.rows}
-          rowId={(row) => `${row.employee_id ?? ''}${row.code ?? ''}${row.item ?? ''}${row.state ?? ''}${row.department ?? ''}${row.ym ?? ''}${row.last_day ?? ''}`}
+          rowId={(row) => `${row.ref ?? ''}${row.employee_id ?? ''}${row.code ?? ''}${row.item ?? ''}${row.state ?? ''}${row.department ?? ''}${row.ym ?? ''}${row.last_day ?? ''}`}
           virtualiseAbove={200}
           maxHeight="62vh"
           footer={
@@ -352,6 +366,30 @@ function ReportTable({ rep, q }) {
         />
       )}
     </>
+  );
+}
+
+/** Loans and advances by who lent: given, recovered in the period, till date and pending. */
+export function LoanLenders({ rows, single }) {
+  return (
+    <div className="grid gap-2 px-3 pt-3 sm:grid-cols-2 xl:grid-cols-3">
+      {rows.map((g) => (
+        <Card key={`${g.lender_type}:${g.lender}`} className="px-3 py-2 text-[14px]">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="font-medium">{g.lender_type === 'OURS' ? 'Lent by us' : `Lent by ${g.lender}`}</span>
+            <span className="text-[12px] text-muted-foreground">{g.count} record{g.count === 1 ? '' : 's'}</span>
+          </div>
+          <dl className="mt-1 grid grid-cols-2 gap-x-3 gap-y-0.5 text-[13px]">
+            <dt className="text-muted-foreground">{single ? 'Recovered this month' : 'Recovered in period'}</dt>
+            <dd className="text-right"><Money value={g.during} /></dd>
+            <dt className="text-muted-foreground">Recovered till date</dt>
+            <dd className="text-right"><Money value={g.to_date} /></dd>
+            <dt className="text-muted-foreground">Pending</dt>
+            <dd className="text-right font-semibold"><Money value={g.pending} /></dd>
+          </dl>
+        </Card>
+      ))}
+    </div>
   );
 }
 

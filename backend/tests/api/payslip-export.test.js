@@ -169,4 +169,24 @@ describe('PDF payslip ZIP downloads', () => {
     expect(text).toContain('Salary on hold');
     expect(await prisma.payslip.findUnique({ where: { id: a.id }, include: { lines: true } })).toEqual(before);
   });
+
+  it('downloads the whole month in one ZIP: every report as a spreadsheet and a payslips folder', async () => {
+    expect((await f.agent.get(`${PERIOD}/pack.zip`)).status).toBe(409);
+    await generate();
+    const { response, zip } = await archive(`${PERIOD}/pack.zip`);
+    const names = files(zip).map((file) => file.name);
+    const root = `payroll-${YM}/`;
+    const reports = names.filter((name) => name.startsWith(`${root}Reports/`));
+    const slips = names.filter((name) => name.startsWith(`${root}Payslips/`));
+    expect(reports.length).toBe(Number(response.headers["x-report-count"]));
+    expect(reports.length).toBe(13);
+    expect(reports).toEqual(expect.arrayContaining([`${root}Reports/01 Summary.xlsx`, `${root}Reports/13 Loans and advances.xlsx`]));
+    expect(reports.every((name) => name.endsWith('.xlsx'))).toBe(true);
+    expect(slips.length).toBe(Number(response.headers['x-payslip-count']));
+    expect(slips.length).toBeGreaterThan(0);
+    expect(slips.every((name) => /Payslips\/[^/]+\/[^/]+-\d{4}-\d{2}\.pdf$/.test(name))).toBe(true);
+    const xlsx = await zip.file(`${root}Reports/01 Summary.xlsx`).async('nodebuffer');
+    expect(xlsx.subarray(0, 2).toString()).toBe('PK');
+    expect(await zip.file(`${root}README.txt`).async('string')).toMatch(/PROVISIONAL/);
+  });
 });

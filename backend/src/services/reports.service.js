@@ -4,6 +4,7 @@ import { decryptPII } from '../utils/crypto.js';
 import { n } from '../utils/dbDates.js';
 import { AppError } from '../utils/errors.js';
 import { rupeesOut, toCSV } from '../utils/list.js';
+import { loanReport } from './loan-report.service.js';
 
 export const REPORTS = [
   { key: 'summary', label: 'Summary' },
@@ -18,6 +19,7 @@ export const REPORTS = [
   { key: 'change', label: 'Change vs last month' },
   { key: 'settlements', label: 'Settlements' },
   { key: 'adhoc', label: 'Adhoc' },
+  { key: 'loans', label: 'Loans and advances' },
 ];
 
 /**
@@ -388,6 +390,10 @@ export async function buildReport(db, ym, key, opts) {
         ],
         rows,
       };
+    }
+    case 'loans': {
+      const r = await loanReport(db, ym, ym, { company: opts?.company, ids: opts?.only ?? null, lender: opts?.lender, lender_name: opts?.lender_name });
+      return { key, title, ...r };
     }
     case 'adhoc': {
       const rows = [];

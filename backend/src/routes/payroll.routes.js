@@ -3,7 +3,7 @@ import { requirePerm } from '../middleware/auth.js';
 import { idempotent } from '../middleware/idempotency.js';
 import * as payrollController from '../controllers/payroll.controller.js';
 import * as holdController from '../controllers/hold.controller.js';
-import { periodPayslipsZip } from '../controllers/payslip-export.controller.js';
+import { periodPayslipsZip, periodPackZip } from '../controllers/payslip-export.controller.js';
 
 export const payrollRouter = Router();
 
@@ -53,3 +53,4 @@ payrollRouter.get('/reports/period/:name', requirePerm('payroll.read'), payrollC
 payrollRouter.get('/payroll/periods/:ym/report/:name', requirePerm('payroll.read'), payrollController.getReport);
 payrollRouter.get('/payroll/periods/:ym/payslips/:employeeId', requirePerm('payroll.read'), payrollController.getPayslip);
 payrollRouter.get('/payroll/periods/:ym/payslips.zip', requirePerm('payroll.read', 'reports.export'), periodPayslipsZip);
+payrollRouter.get('/payroll/periods/:ym/pack.zip', requirePerm('payroll.read', 'reports.export'), periodPackZip);
