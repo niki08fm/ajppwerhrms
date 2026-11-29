@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus } from 'lucide-react';
+import { Plus } from 'lucide-react';
 import { toast } from 'sonner';
 import { formatINR, istDate } from '@ajpwer/shared';
 import { useSession } from '@/context/SessionContext';
@@ -11,7 +11,7 @@ import { Money as M, PageHeader, PersonLink, Stat } from '@/components/bits';
 import { Chip, EmptyState, ErrorState, SkeletonRows } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
-import { Field, Input, MoneyInput, Segmented, Select } from '@/components/ui/form';
+import { Field, Input, MoneyInput, Select } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 
 export default function MoneyPage() {
@@ -19,16 +19,11 @@ export default function MoneyPage() {
   const [q, setQ] = useState('');
   const dq = useDebounced(q, 250);
   const [status, setStatus] = useState('ACTIVE');
-  const [lender, setLender] = useState('');
   const [granting, setGranting] = useState(null);
-  const [relabel, setRelabel] = useState(null);
-  const lenders = useLenders();
   const r = useQuery({
-    queryKey: ['advances-loans', 'all', dq, status, lender],
-    queryFn: () => api.get('/advances-loans', { q: dq, 'filter[status]': status, 'filter[lender]': lender }).then((x) => x.data),
+    queryKey: ['advances-loans', 'all', dq, status],
+    queryFn: () => api.get('/advances-loans', { q: dq, 'filter[status]': status }).then((x) => x.data),
   });
-  const ours = r.data?.totals.by_lender?.find((x) => x.lender === 'OURS');
-  const clients = r.data?.totals.by_lender?.filter((x) => x.lender === 'CLIENT') ?? [];
   return (
     <div className="flex flex-col gap-4">
       <PageHeader
@@ -46,14 +41,9 @@ export default function MoneyPage() {
         )}
       />
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <Stat label="Outstanding" value={r.data ? <M value={r.data.totals.outstanding} /> : '—'} sub={r.data ? `${r.data.totals.active} recovering` : undefined} />
-        <Stat label={`Lent by ${lenders.data?.ours ?? 'us'}`} value={r.data ? <M value={ours?.outstanding ?? 0} /> : '—'} sub={r.data ? `${ours?.active ?? 0} recovering` : undefined} />
-        <Stat
-          label="Lent by clients"
-          value={r.data ? <M value={clients.reduce((a, c) => a + c.outstanding, 0)} /> : '—'}
-          sub={r.data ? (clients.length ? clients.map((c) => `${c.lender_name} ${formatINR(c.outstanding)}`).join(' · ') : 'None recovering') : undefined}
-        />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+        <Stat label="Outstanding" value={r.data ? <M value={r.data.totals.outstanding} /> : '—'} />
+        <Stat label="Active" value={r.data?.totals.active ?? '—'} />
         <Stat label="Carried forward" value={r.data ? <M value={r.data.carries.reduce((a, c) => a + c.amount, 0)} /> : '—'} sub={r.data ? `${r.data.carries.length} people` : undefined} />
       </div>
       <Card>
@@ -63,11 +53,6 @@ export default function MoneyPage() {
             <option value="ACTIVE">Recovering</option>
             <option value="CLOSED">Closed</option>
             <option value="">All</option>
-          </Select>
-          <Select className="w-44" value={lender} onChange={(e) => setLender(e.target.value)} aria-label="Lent by">
-            <option value="">Any lender</option>
-            <option value="OURS">Lent by {lenders.data?.ours ?? 'us'}</option>
-            <option value="CLIENT">Lent by clients</option>
           </Select>
         </div>
         {r.isLoading ? (
@@ -83,7 +68,6 @@ export default function MoneyPage() {
                 <th>Person</th>
                 <th>Type</th>
                 <th>Detail</th>
-                <th>Lent by</th>
                 <th>Started</th>
                 <th className="text-right">Amount</th>
                 <th className="text-right">Instalment</th>
@@ -101,16 +85,6 @@ export default function MoneyPage() {
                   </td>
                   <td>{x.type === 'LOAN' ? 'Loan' : 'Advance'}</td>
                   <td>{x.type === 'ADVANCE' && x.type_name ? `${x.type_name} · ${x.label}` : x.label}</td>
-                  <td>
-                    <span className="inline-flex items-center gap-1">
-                      {x.lender === 'CLIENT' ? <Chip>{x.lender_name}</Chip> : <span className="text-muted-foreground">{lenders.data?.ours ?? 'Us'}</span>}
-                      {can('salary.write') && (
-                        <button type="button" className="rounded p-1 text-muted-foreground hover:bg-muted" aria-label="Change who lent this" onClick={() => setRelabel(x)}>
-                          <Pencil className="size-3.5" />
-                        </button>
-                      )}
-                    </span>
-                  </td>
                   <td className="num">{x.started_on}</td>
                   <td className="text-right">
                     <M value={x.amount} />
@@ -150,78 +124,7 @@ export default function MoneyPage() {
         </Card>
       )}
       {granting && <GrantDialog type={granting} onClose={() => setGranting(null)} />}
-      {relabel && <LenderDialog row={relabel} onClose={() => setRelabel(null)} />}
     </div>
-  );
-}
-
-/** Our company's name and the client names already used, for the lender box. */
-export function useLenders() {
-  return useQuery({ queryKey: ['lenders'], queryFn: () => api.get('/lenders').then((r) => r.data), staleTime: 60_000 });
-}
-
-/** "Lent by": us, or a named client company. Payroll recovers both the same way; reports keep them apart. */
-export function LenderFields({ value, onChange, className }) {
-  const lenders = useLenders();
-  return (
-    <div className={className}>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium">Lent by</span>
-        <Segmented
-          label="Lent by"
-          value={value.lender}
-          onChange={(v) => onChange({ ...value, lender: v })}
-          options={[
-            { value: 'OURS', label: lenders.data?.ours ?? 'Our company' },
-            { value: 'CLIENT', label: 'Client company' },
-          ]}
-          className="self-start"
-        />
-      </div>
-      {value.lender === 'CLIENT' && (
-        <Field label="Client name" className="mt-3" hint="Recovered through payroll and reported as this client's.">
-          {(id) => (
-            <>
-              <Input id={id} list={`${id}-clients`} maxLength={120} value={value.lender_name} onChange={(e) => onChange({ ...value, lender_name: e.target.value })} placeholder="Which client lent it" />
-              <datalist id={`${id}-clients`}>{lenders.data?.clients.map((c) => <option key={c} value={c} />)}</datalist>
-            </>
-          )}
-        </Field>
-      )}
-    </div>
-  );
-}
-
-const lenderBody = (v) => (v.lender === 'CLIENT' ? { lender: 'CLIENT', lender_name: v.lender_name.trim() } : { lender: 'OURS' });
-const lenderReady = (v) => v.lender === 'OURS' || v.lender_name.trim().length >= 2;
-
-function LenderDialog({ row, onClose }) {
-  const qc = useQueryClient();
-  const [v, setV] = useState({ lender: row.lender ?? 'OURS', lender_name: row.lender_name ?? '' });
-  const save = useMutation({
-    mutationFn: () => api.patch(`/${row.type === 'LOAN' ? 'loans' : 'advances'}/${row.id}/lender`, lenderBody(v)),
-    onSuccess: () => {
-      toast.success('Saved');
-      for (const key of ['advances-loans', 'lenders']) qc.invalidateQueries({ queryKey: [key] });
-      onClose();
-    },
-    onError: (e) => toast.error(errorMessage(e)),
-  });
-  return (
-    <Dialog
-      open
-      onOpenChange={(o) => !o && !save.isPending && onClose()}
-      title="Who lent this"
-      description={`${row.type === 'LOAN' ? 'Loan' : 'Advance'} for ${row.employee.name}. Changing it relabels the loan in reports; the recovery stays the same.`}
-      footer={
-        <>
-          <Button variant="outline" disabled={save.isPending} onClick={onClose}>Cancel</Button>
-          <Button loading={save.isPending} disabled={!lenderReady(v)} onClick={() => save.mutate()}>Save</Button>
-        </>
-      }
-    >
-      <LenderFields value={v} onChange={setV} />
-    </Dialog>
   );
 }
 
@@ -231,7 +134,7 @@ export function GrantDialog({ type, employee, onClose }) {
   const types = useQuery({ queryKey: ['loan-types'], queryFn: () => api.get('/loan-types').then((r) => r.data) });
   const choices = (types.data ?? []).filter((t) => t.kind === type && t.active);
   const today = istDate(new Date());
-  const [f, setF] = useState({ employee_id: employee?.id ?? '', type_id: '', amount: '', instalments: '', instalment: '', reason: '', date: today, lender: 'OURS', lender_name: '' });
+  const [f, setF] = useState({ employee_id: employee?.id ?? '', type_id: '', amount: '', instalments: '', instalment: '', reason: '', date: today });
   const kind = choices.find((t) => t.id === f.type_id) ?? null;
   const amount = toPaise(f.amount);
   const instalments = Number(f.instalments);
@@ -245,15 +148,15 @@ export function GrantDialog({ type, employee, onClose }) {
     queryFn: () => api.post('/loans/preview', { type_id: f.type_id, employee_id: f.employee_id, amount, granted_on: f.date, ...(kind?.recovery_method === 'EQUAL_INSTALMENTS' ? { instalments } : {}), ...(kind?.recovery_method === 'FIXED_AMOUNT' ? { instalment } : {}) }).then((r) => r.data),
     enabled: ready,
   });
-  const ok = ready && plan.data && !plan.data.errors.length && (type === 'LOAN' || f.reason.trim().length >= 3) && lenderReady(f);
+  const ok = ready && plan.data && !plan.data.errors.length && (type === 'LOAN' || f.reason.trim().length >= 3);
   const save = useMutation({
     mutationFn: () =>
       type === 'LOAN'
-        ? api.post('/loans', { employee_id: f.employee_id, type_id: f.type_id, principal: amount, started_on: f.date, ...lenderBody(f), ...(kind.recovery_method === 'EQUAL_INSTALMENTS' ? { months: instalments } : {}), ...(kind.recovery_method === 'FIXED_AMOUNT' ? { instalment } : {}) })
-        : api.post('/advances', { employee_id: f.employee_id, type_id: f.type_id, amount, reason: f.reason.trim(), granted_on: f.date, ...lenderBody(f), ...(kind.recovery_method === 'EQUAL_INSTALMENTS' ? { instalments } : {}), ...(kind.recovery_method === 'FIXED_AMOUNT' ? { instalment } : {}) }),
+        ? api.post('/loans', { employee_id: f.employee_id, type_id: f.type_id, principal: amount, started_on: f.date, ...(kind.recovery_method === 'EQUAL_INSTALMENTS' ? { months: instalments } : {}), ...(kind.recovery_method === 'FIXED_AMOUNT' ? { instalment } : {}) })
+        : api.post('/advances', { employee_id: f.employee_id, type_id: f.type_id, amount, reason: f.reason.trim(), granted_on: f.date, ...(kind.recovery_method === 'EQUAL_INSTALMENTS' ? { instalments } : {}), ...(kind.recovery_method === 'FIXED_AMOUNT' ? { instalment } : {}) }),
     onSuccess: () => {
       toast.success(type === 'LOAN' ? 'Loan recorded' : 'Advance recorded');
-      for (const key of ['advances-loans', 'lenders', 'settlement', 'payroll-preview', 'payroll-summary', 'payroll-issues', 'payroll-fnf', 'loan-types']) qc.invalidateQueries({ queryKey: [key] });
+      for (const key of ['advances-loans', 'settlement', 'payroll-preview', 'payroll-summary', 'payroll-issues', 'payroll-fnf', 'loan-types']) qc.invalidateQueries({ queryKey: [key] });
       onClose();
     },
   });
@@ -311,7 +214,6 @@ export function GrantDialog({ type, employee, onClose }) {
         )}
         {type === 'ADVANCE' && <Field label="Reason">{(id) => <Input id={id} maxLength={300} value={f.reason} onChange={(e) => setF({ ...f, reason: e.target.value })} />}</Field>}
         <Field label={type === 'LOAN' ? 'First EMI month from' : 'Granted on'}>{(id) => <Input id={id} type="date" value={f.date} onChange={(e) => setF({ ...f, date: e.target.value })} />}</Field>
-        <LenderFields className="sm:col-span-2" value={f} onChange={(v) => setF({ ...f, ...v })} />
       </fieldset>
       {ready && plan.data && (
         <div className="mt-4 rounded-md border p-3 text-[14px]" role="status">

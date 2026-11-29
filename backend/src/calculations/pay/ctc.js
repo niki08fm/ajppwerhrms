@@ -6,8 +6,8 @@ function costAt(gross, ctx, esiApplies, ctcBasis) {
   const s = expandStructure(ctx.components, gross, ctcBasis);
   const pf = computePf(s.pf_base, ctx.pf, ctx.rates.pf);
   const eligible = s.esi_base <= ctx.rates.esi.ceiling;
-  // ESI applies when it is switched on for the person and the wage (the gross) is within the ceiling.
-  const applicable = esiApplies ?? (ctx.esi_enabled !== false && eligible);
+  // ESI is decided by the wage alone: within the ceiling, it applies.
+  const applicable = esiApplies ?? eligible;
   const esi = computeEsi(applicable, s.esi_base, ctx.rates.esi);
   const employer_pf = pfEmployerCost(pf);
   const monthly_cost = s.gross + employer_pf + esi.employer;
@@ -146,10 +146,6 @@ export function solveGrossFromCtc(annualCtc, ctx) {
     (g) => ctcForGross(g, ctx, esi, undefined, { round_annual_up: true }),
     (g) => ctcForGross(g, ctx, esi, annualCtc), ctx.components.length, usesCtc(ctx.components), eligible);
 
-  if (ctx.esi_enabled === false) {
-    const s = side(0, maxGross, false);
-    return { gross: s.gross, breakdown: s.breakdown, rounding_limit: s.rounding_limit, ambiguous: false, alternative: null, approximate: !ok(s) };
-  }
 
   // A selected ESI wage can be a percentage of gross, capped, based on CTC,
   // or the remainder. The discontinuity is where that wage crosses the

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 import { SalaryPreviewPanel, useSalaryPreview } from './SalaryPreview';
-import { agreement, SalaryAmountFields, STATUTORY_DEFAULTS, StatutoryChoice, statutoryBody } from './SalaryEntry';
+import { agreement, SalaryAmountFields, StatutoryChoice } from './SalaryEntry';
 
 /** For people already on the payroll before this system. New hires go through offers. */
 export function NewEmployeeDialog({ open, onOpenChange }) {
@@ -27,7 +27,8 @@ export function NewEmployeeDialog({ open, onOpenChange }) {
     status: 'ONBOARDING',
     mode: 'GROSS',
     amount: '',
-    ...STATUTORY_DEFAULTS,
+    pf_enabled: true,
+    esi_enabled: true,
     pt_state: 'Andhra Pradesh',
     tax_regime_code: 'NEW',
   });
@@ -35,9 +36,9 @@ export function NewEmployeeDialog({ open, onOpenChange }) {
   const [errors, setErrors] = useState({});
   const set = (k, v) => {
     setF((x) => ({ ...x, [k]: v }));
-    if (['mode', 'amount', 'structure_id', 'gender', 'pt_state', 'joined_on', 'pf_enabled', 'eps_enabled', 'esi_enabled', 'pt_applicable'].includes(k)) setChosen(undefined);
+    if (['mode', 'amount', 'structure_id', 'gender', 'pt_state', 'joined_on', 'pf_enabled', 'esi_enabled'].includes(k)) setChosen(undefined);
   };
-  const previewArgs = { ...agreement(f.mode, f.amount), structure_id: f.structure_id, gender: f.gender, pt_state: f.pt_state, date: f.joined_on || undefined, pf_enabled: f.pf_enabled, eps_enabled: f.pf_enabled && f.eps_enabled, esi_enabled: f.esi_enabled, pt_applicable: f.pt_applicable, chosen_gross: chosen };
+  const previewArgs = { ...agreement(f.mode, f.amount), structure_id: f.structure_id, gender: f.gender, pt_state: f.pt_state, date: f.joined_on || undefined, pf_enabled: f.pf_enabled, esi_enabled: f.esi_enabled, chosen_gross: chosen };
   const pv = useSalaryPreview(previewArgs, !!f.structure_id);
 
   const create = useMutation({
@@ -53,7 +54,8 @@ export function NewEmployeeDialog({ open, onOpenChange }) {
         status: f.status,
         pt_state: f.pt_state,
         tax_regime_code: f.tax_regime_code,
-        ...statutoryBody(f, pv.data),
+        pf_enabled: f.pf_enabled,
+        esi_enabled: f.esi_enabled && (pv.data?.esi_within_ceiling ?? true),
         salary: { ...agreement(f.mode, f.amount), structure_id: f.structure_id, ...(chosen ? { chosen_gross: chosen } : {}) },
       }),
     onSuccess: (r) => {
@@ -162,7 +164,7 @@ export function NewEmployeeDialog({ open, onOpenChange }) {
           </Field>
           <SalaryAmountFields label="Pay agreed as" mode={f.mode} annual={f.amount} onMode={(v) => set('mode', v)} onAnnual={(v) => set('amount', v)} error={errors.amount} />
           <div className="col-span-2">
-            <StatutoryChoice value={f} onChange={set} preview={pv.data} error={errors.pt_exempt_reason} />
+            <StatutoryChoice pf={f.pf_enabled} onPf={(v) => set('pf_enabled', v)} preview={pv.data} />
           </div>
         </div>
         <div className="rounded-md border bg-muted/30 p-3">

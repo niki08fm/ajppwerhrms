@@ -123,11 +123,8 @@ export function renderPayslipPDF(slip, company) {
   });
 }
 
-/**
- * One consistent snapshot read; PDF generation never recalculates or updates payroll.
- * With `into` ({ zip, prefix }) the PDFs are added to that ZIP under the prefix instead.
- */
-export async function buildPayslipArchive(db, { employeeId, year, ym, company, q, into }) {
+/** One consistent snapshot read; PDF generation never recalculates or updates payroll. */
+export async function buildPayslipArchive(db, { employeeId, year, ym, company, q }) {
   const source = await db.$transaction(async (tx) => {
     const employee = employeeId ? await tx.employee.findFirst({ where: { id: employeeId, deleted_at: null }, select: { id: true, code: true } }) : null;
     if (employeeId && !employee) throw notFound('That employee');
@@ -145,8 +142,7 @@ export async function buildPayslipArchive(db, { employeeId, year, ym, company, q
       company: await tx.company.findFirst() };
   }, { isolationLevel: 'RepeatableRead' });
   if (!source.slips.length) throw new AppError('NO_PAYSLIPS', employeeId ? `No generated payslips are available for ${year}.` : 'No generated payslips are available for this payroll selection. Generate payroll first.', 404);
-  const zip = into?.zip ?? new JSZip();
-  const prefix = into?.prefix ?? '';
+  const zip = new JSZip();
   const folders = new Map();
   const usedFolders = new Set();
   for (const slip of source.slips) {
@@ -161,9 +157,8 @@ export async function buildPayslipArchive(db, { employeeId, year, ym, company, q
       folders.set(key, folder);
     }
     const folder = folders.get(key);
-    zip.file(`${prefix}${folder}/${code}-${slip.period.period_ym}.pdf`, await renderPayslipPDF(slip, source.company), { date: new Date(slip.computed_at) });
+    zip.file(`${folder}/${code}-${slip.period.period_ym}.pdf`, await renderPayslipPDF(slip, source.company), { date: new Date(slip.computed_at) });
   }
-  if (into) return { count: source.slips.length };
   const code = source.employee ? `-${safePart(source.employee.code)}` : '';
   return { buffer: await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 6 } }),
     filename: `payslips${code}-${ym ?? year}${company ? `-${company.toLowerCase()}` : ''}.zip`, count: source.slips.length };

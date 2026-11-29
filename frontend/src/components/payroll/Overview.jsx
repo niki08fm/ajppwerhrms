@@ -12,7 +12,6 @@ import { Button } from '@/components/ui/button';
 import { Select } from '@/components/ui/form';
 import { Card, CardHeader } from '@/components/ui/card';
 import { currentStep, StepTracker } from './Tracker';
-import { MonthPackDownload } from './MonthPackDownload';
 import { PayslipZipDownload } from './PayslipZipDownload';
 
 export const useSummary = (ym, enabled = true) =>
@@ -224,12 +223,9 @@ export function PayrollOverview({ ym, period, periods, meta, company, onOpen, on
             title={`Reports and files · ${monthLabel(ym)}`}
             description={company ? `${company === 'TP' ? 'Techpi' : 'AJ Power'} only. Switch to both companies at the top for everyone.` : 'Made from the generated payroll. Pick a company at the top to download only its people.'}
             actions={
-              <div className="flex flex-wrap gap-2">
-                <MonthPackDownload ym={ym} company={company} />
-                <Button size="sm" variant="outline" onClick={() => onOpen(GENERATE_STEP)}>
-                  Open all reports
-                </Button>
-              </div>
+              <Button size="sm" variant="outline" onClick={() => onOpen(GENERATE_STEP)}>
+                Open all reports
+              </Button>
             }
           />
           <div className="grid gap-3 p-4 sm:grid-cols-2 xl:grid-cols-3">

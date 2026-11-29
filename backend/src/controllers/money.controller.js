@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { advanceCreateSchema, divRound, istDate, loanCreateSchema, loanLenderSchema, loanPreviewSchema, loanTypeSchema } from '@ajpwer/shared';
+import { advanceCreateSchema, divRound, istDate, loanCreateSchema, loanPreviewSchema, loanTypeSchema } from '@ajpwer/shared';
 import { describeLoanType, loanPlan, monthsFrom } from '../calculations/index.js';
 import { salaryOn } from '../services/rules.service.js';
 import { audit, who } from '../utils/audit.js';
@@ -19,8 +19,6 @@ export const listAdvancesAndLoans = asyncHandler(async (req, res) => {
   const q = req.query.q?.trim();
   const empWhere = q ? { employee: { OR: [{ name: { contains: q, mode: 'insensitive' } }, { code: { contains: q, mode: 'insensitive' } }] } } : {};
   const st = status.length ? { status: { in: status } } : {};
-  const lenders = filterValues(req.query.filter ?? {}, 'lender');
-  if (lenders.length) st.lender = { in: lenders };
   const [loans, advances, carries] = await Promise.all([
     prisma.loan.findMany({ where: { deleted_at: null, ...st, ...empWhere }, include: { employee: { select: { id: true, code: true, name: true } } }, orderBy: { started_on: 'desc' } }),
     prisma.advance.findMany({ where: { deleted_at: null, ...st, ...empWhere }, include: { employee: { select: { id: true, code: true, name: true } }, type: { select: { name: true } } }, orderBy: { granted_on: 'desc' } }),
@@ -36,8 +34,6 @@ export const listAdvancesAndLoans = asyncHandler(async (req, res) => {
         employee: l.employee,
         label: l.loan_type,
         type_id: l.type_id,
-        lender: l.lender,
-        lender_name: l.lender_name,
         amount: n(l.principal),
         instalment: n(l.emi),
         recovered: n(l.recovered),
@@ -57,8 +53,6 @@ export const listAdvancesAndLoans = asyncHandler(async (req, res) => {
         label: a.reason,
         type_id: a.type_id,
         type_name: a.type?.name ?? null,
-        lender: a.lender,
-        lender_name: a.lender_name,
         amount: n(a.amount),
         instalment: n(a.instalment),
         recovered: n(a.recovered),
@@ -74,22 +68,7 @@ export const listAdvancesAndLoans = asyncHandler(async (req, res) => {
     data: {
       rows,
       carries: carries.map((c) => ({ id: c.id, employee: c.employee, period_ym: c.period_ym, amount: n(c.amount) })),
-      totals: {
-        outstanding: rows.filter((r) => r.status === 'ACTIVE').reduce((a, r) => a + r.outstanding, 0),
-        active: rows.filter((r) => r.status === 'ACTIVE').length,
-        // Outstanding split by who lent: our money and each client's.
-        by_lender: Object.values(
-          rows
-            .filter((r) => r.status === 'ACTIVE')
-            .reduce((acc, r) => {
-              const key = r.lender === 'CLIENT' ? `CLIENT:${r.lender_name}` : 'OURS';
-              acc[key] ??= { lender: r.lender, lender_name: r.lender === 'CLIENT' ? r.lender_name : null, outstanding: 0, active: 0 };
-              acc[key].outstanding += r.outstanding;
-              acc[key].active += 1;
-              return acc;
-            }, {}),
-        ),
-      },
+      totals: { outstanding: rows.filter((r) => r.status === 'ACTIVE').reduce((a, r) => a + r.outstanding, 0), active: rows.filter((r) => r.status === 'ACTIVE').length },
     },
     meta: { total: rows.length, nextCursor: null },
   });
@@ -197,7 +176,7 @@ export const createAdvance = asyncHandler(async (req, res) => {
       instalment = plan.instalment;
     }
     const created = await tx.advance.create({
-      data: { employee_id: b.employee_id, amount: BigInt(b.amount), reason: b.reason, granted_on: toDbDate(b.granted_on), instalment: BigInt(instalment), type_id: b.type_id ?? null, ...lenderData(b), created_by: actor },
+      data: { employee_id: b.employee_id, amount: BigInt(b.amount), reason: b.reason, granted_on: toDbDate(b.granted_on), instalment: BigInt(instalment), type_id: b.type_id ?? null, created_by: actor },
     });
     await audit(tx, { actor, ip, action: 'advance.grant', entity_type: 'employee', entity_id: b.employee_id, detail: { advance_id: created.id, ...b, instalment } });
     return created;
@@ -224,44 +203,12 @@ export const createLoan = asyncHandler(async (req, res) => {
       label = type.name;
     } else emi = divRound(b.principal, b.months, 'up');
     const created = await tx.loan.create({
-      data: { employee_id: b.employee_id, loan_type: label, principal: BigInt(b.principal), months, emi: BigInt(emi), started_on: toDbDate(b.started_on), type_id: b.type_id ?? null, ...lenderData(b), created_by: actor },
+      data: { employee_id: b.employee_id, loan_type: label, principal: BigInt(b.principal), months, emi: BigInt(emi), started_on: toDbDate(b.started_on), type_id: b.type_id ?? null, created_by: actor },
     });
     await audit(tx, { actor, ip, action: 'loan.grant', entity_type: 'employee', entity_id: b.employee_id, detail: { loan_id: created.id, ...b, emi, months } });
     return created;
   });
   res.status(201).json({ data: { id: l.id, emi: n(l.emi), months: l.months } });
-});
-
-const lenderData = (b) => ({ lender: b.lender ?? 'OURS', lender_name: b.lender === 'CLIENT' ? b.lender_name.trim() : null });
-
-/** Who lent can be corrected at any time: it labels the loan for reports and does not change recovery. */
-const setLender = (kind) =>
-  asyncHandler(async (req, res) => {
-    const b = loanLenderSchema.parse(req.body);
-    const { actor, ip } = who(req);
-    const model = kind === 'loan' ? prisma.loan : prisma.advance;
-    const row = await model.findFirst({ where: { id: req.params.id, deleted_at: null }, select: { id: true, employee_id: true, lender: true, lender_name: true } });
-    if (!row) throw notFound(kind === 'loan' ? 'That loan' : 'That advance');
-    const data = lenderData(b);
-    await prisma.$transaction(async (tx) => {
-      await (kind === 'loan' ? tx.loan : tx.advance).update({ where: { id: row.id }, data });
-      await audit(tx, { actor, ip, action: `${kind}.lender`, entity_type: 'employee', entity_id: row.employee_id, detail: { [`${kind}_id`]: row.id, before: { lender: row.lender, lender_name: row.lender_name }, after: data } });
-    });
-    res.json({ data: { id: row.id, ...data } });
-  });
-export const setLoanLender = setLender('loan');
-export const setAdvanceLender = setLender('advance');
-
-/** Client names already used on loans, and the clients on projects: suggestions for the lender box. */
-export const listLenders = asyncHandler(async (_req, res) => {
-  const [loans, advances, projects, company] = await Promise.all([
-    prisma.loan.findMany({ where: { lender: 'CLIENT', deleted_at: null }, distinct: ['lender_name'], select: { lender_name: true } }),
-    prisma.advance.findMany({ where: { lender: 'CLIENT', deleted_at: null }, distinct: ['lender_name'], select: { lender_name: true } }),
-    prisma.project.findMany({ where: { deleted_at: null, client: { not: null } }, distinct: ['client'], select: { client: true } }),
-    prisma.company.findFirst({ select: { name: true } }),
-  ]);
-  const clients = [...new Set([...loans, ...advances].map((r) => r.lender_name).concat(projects.map((p) => p.client)).filter(Boolean).map((s) => s.trim()))].sort((a, b) => a.localeCompare(b));
-  res.json({ data: { ours: company?.name ?? 'Our company', clients } });
 });
 
 // ─── Exits and settlement ───────────────────────────────────────────────────

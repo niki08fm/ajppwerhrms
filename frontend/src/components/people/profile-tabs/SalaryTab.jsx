@@ -5,7 +5,7 @@ import { toast } from 'sonner';
 import { describeComponentRule, formatINR } from '@ajpwer/shared';
 import { api, errorMessage } from '@/services/api';
 import { useLookups } from '@/hooks/useLookups';
-import { ErrorState, Notice, SkeletonBlock } from '@/components/states';
+import { Chip, ErrorState, Notice, SkeletonBlock } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Card, CardHeader } from '@/components/ui/card';
 import { Input, Select, Segmented } from '@/components/ui/form';
@@ -206,18 +206,10 @@ export function SalaryTab({ e }) {
                         {st.esi_locked_until ? ` · covered till ${st.esi_locked_until}` : ''}
                       </div>
                     </div>
-                    {/* On by default for someone eligible; can be switched off. Above the ceiling it cannot be switched on. */}
+                    {/* ESI follows the gross: nothing to switch. */}
                     {(() => {
-                      const covered = st.esi_locked_until && st.esi_locked_until >= new Date().toISOString().slice(0, 10);
-                      const eligible = !p || p.esi_within_ceiling || covered;
-                      return (
-                        <Switch
-                          checked={!!st.esi_enabled && !!eligible}
-                          disabled={ro || patch.isPending || (!eligible && !st.esi_enabled)}
-                          onCheckedChange={(v) => patch.mutate({ esi_enabled: v })}
-                          label="ESI"
-                        />
-                      );
+                      const covered = p?.esi.applicable || (st.esi_locked_until && st.esi_locked_until >= new Date().toISOString().slice(0, 10));
+                      return <Chip tone={covered ? 'success' : 'muted'}>{covered ? 'Applies' : 'Not applicable'}</Chip>;
                     })()}
                   </div>
                   <div className={line}>

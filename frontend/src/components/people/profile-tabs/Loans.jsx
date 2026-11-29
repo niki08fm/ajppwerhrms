@@ -61,7 +61,7 @@ export function LoansTab({ e }) {
           return (
             <Card key={r.id} className="overflow-hidden">
               <CardHeader
-                title={`${r.label || (r.type === 'LOAN' ? 'Loan' : 'Salary advance')} · given ${longDate(r.started_on)}${r.lender === 'CLIENT' ? ` · lent by ${r.lender_name}` : ''}`}
+                title={`${r.label || (r.type === 'LOAN' ? 'Loan' : 'Salary advance')} · given ${longDate(r.started_on)}`}
                 description={`${inr(r.amount)} · ${inr(r.instalment)} a month for ${total} month${total === 1 ? '' : 's'} · recovered in payroll after statutory deductions`}
                 actions={<Chip tone={active ? 'info' : 'muted'}>{active ? `${inr(r.outstanding)} left` : 'Closed'}</Chip>}
               />

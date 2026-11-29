@@ -226,12 +226,6 @@ enum LoanStatus {
   CLOSED
 }
 
-/// Who lent a loan or advance: us, or a client company (named in lender_name).
-enum LoanLender {
-  OURS
-  CLIENT
-}
-
 enum LoanTypeKind {
   LOAN
   ADVANCE
@@ -391,38 +385,38 @@ model Project {
 
 /// A place with a boundary and a login. NOT a group of people: no employee has a site_id.
 model Site {
-  id                       String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code                     String                          @unique
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String          @unique
   /// Unique among sites not deleted, ignoring case (partial index in the site_login migration)
-  name                     String
-  address                  String?
-  state                    String
-  lat                      Decimal                         @db.Decimal(9, 6)
-  lng                      Decimal                         @db.Decimal(9, 6)
+  name            String
+  address         String?
+  state           String
+  lat             Decimal         @db.Decimal(9, 6)
+  lng             Decimal         @db.Decimal(9, 6)
   /// Geofence radius, 50–2000 m (CHECK constraint). A change applies to the next sign-in and punch.
-  radius_m                 Int
-  project_id               String?                         @db.Uuid
-  project                  Project?                        @relation(fields: [project_id], references: [id])
+  radius_m        Int
+  project_id      String?         @db.Uuid
+  project         Project?        @relation(fields: [project_id], references: [id])
   /// Tablet login ID, set by HR, stored lower-case
-  login                    String                          @unique
+  login           String          @unique
   /// argon2id. The plain password is shown to HR once and never stored or logged.
-  password_hash            String
+  password_hash   String
   /// Bumped on password reset and on disabling the login: invalidates every tablet token for this site
-  token_version            Int                             @default(1)
-  login_enabled            Boolean                         @default(true)
-  last_login_at            DateTime?                       @db.Timestamptz(6)
+  token_version   Int             @default(1)
+  login_enabled   Boolean         @default(true)
+  last_login_at   DateTime?       @db.Timestamptz(6)
   /// Last request from a signed-in tablet (updated at most once a minute); cleared on sign-out, reset and disable
-  last_seen_at             DateTime?                       @db.Timestamptz(6)
-  is_active                Boolean                         @default(true)
-  created_on               DateTime                        @default(now()) @db.Date
-  created_at               DateTime                        @default(now()) @db.Timestamptz(6)
-  updated_at               DateTime?                       @updatedAt @db.Timestamptz(6)
-  deleted_at               DateTime?                       @db.Timestamptz(6)
-  punches                  Punch[]
-  face_exceptions          FaceException[]
-  outgoing_transfers       SiteTransferRequest[]           @relation("TransferFromSite")
-  incoming_transfers       SiteTransferRequest[]           @relation("TransferToSite")
-  face_registration_uses   FaceRegistrationAuthorization[]
+  last_seen_at    DateTime?       @db.Timestamptz(6)
+  is_active       Boolean         @default(true)
+  created_on      DateTime        @default(now()) @db.Date
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?       @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime?       @db.Timestamptz(6)
+  punches         Punch[]
+  face_exceptions FaceException[]
+  outgoing_transfers SiteTransferRequest[] @relation("TransferFromSite")
+  incoming_transfers SiteTransferRequest[] @relation("TransferToSite")
+  face_registration_uses FaceRegistrationAuthorization[]
   manual_attendance_sheets ManualAttendanceSheet[]
 
   @@map("site")
@@ -520,27 +514,27 @@ model SalaryStructure {
 }
 
 model SalaryComponent {
-  id                  String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  structure_id        String          @db.Uuid
-  structure           SalaryStructure @relation(fields: [structure_id], references: [id])
-  seq                 Int
-  name                String
-  calc_type           CalcType
+  id              String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  structure_id    String          @db.Uuid
+  structure       SalaryStructure @relation(fields: [structure_id], references: [id])
+  seq             Int
+  name            String
+  calc_type       CalcType
   /// Percentage for PCT_*, paise for FIXED
-  calc_value          Decimal         @db.Decimal(14, 6)
+  calc_value      Decimal         @db.Decimal(14, 6)
   /// Optional cap in paise on a percentage component; the excess falls to the Special Allowance. No minimum, by design
-  max_amount          BigInt?
-  frequency           Frequency       @default(MONTHLY)
-  pay_month           Int?
-  is_taxable          Boolean         @default(true)
+  max_amount      BigInt?
+  frequency       Frequency       @default(MONTHLY)
+  pay_month       Int?
+  is_taxable      Boolean         @default(true)
   /// Decides which components form the PF base, and nothing else
-  counts_as_wages     Boolean         @default(false)
+  counts_as_wages Boolean         @default(false)
   /// Monthly earnings included in ESI wages; existing structures include all monthly earnings
-  counts_as_esi_wages Boolean         @default(true)
-  colour              String          @default("chart-1")
-  created_at          DateTime        @default(now()) @db.Timestamptz(6)
-  updated_at          DateTime?       @updatedAt @db.Timestamptz(6)
-  deleted_at          DateTime?       @db.Timestamptz(6)
+  counts_as_esi_wages Boolean     @default(true)
+  colour          String          @default("chart-1")
+  created_at      DateTime        @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?       @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime?       @db.Timestamptz(6)
 
   @@unique([structure_id, seq])
   @@map("salary_component")
@@ -548,17 +542,17 @@ model SalaryComponent {
 
 /// Shared calendar, weekly off, shift and policies; salary structures belong to employee salaries and offers.
 model PayGroup {
-  id              String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name            String             @unique
-  frequency       String             @default("MONTHLY")
+  id              String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name            String           @unique
+  frequency       String           @default("MONTHLY")
   calendar_method CalendarMethod
   weekly_off      String[]
-  shift_id        String             @db.Uuid
-  shift           Shift              @relation(fields: [shift_id], references: [id])
-  pay_day         Int                @default(1)
-  created_at      DateTime           @default(now()) @db.Timestamptz(6)
-  updated_at      DateTime?          @updatedAt @db.Timestamptz(6)
-  deleted_at      DateTime?          @db.Timestamptz(6)
+  shift_id        String           @db.Uuid
+  shift           Shift            @relation(fields: [shift_id], references: [id])
+  pay_day         Int              @default(1)
+  created_at      DateTime         @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime?        @updatedAt @db.Timestamptz(6)
+  deleted_at      DateTime?        @db.Timestamptz(6)
   policies        PayGroupPolicy[]
   employees       Employee[]
   members         EmployeePayGroup[]
@@ -577,9 +571,9 @@ model PayGroupPolicy {
   policy         Policy    @relation(fields: [policy_id], references: [id])
   effective_from DateTime? @db.Date
   effective_to   DateTime? @db.Date
-  created_at     DateTime  @default(now()) @db.Timestamptz(6)
-  updated_at     DateTime? @updatedAt @db.Timestamptz(6)
-  deleted_at     DateTime? @db.Timestamptz(6)
+  created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at   DateTime? @updatedAt @db.Timestamptz(6)
+  deleted_at   DateTime? @db.Timestamptz(6)
 
   @@unique([pay_group_id, policy_id])
   @@map("pay_group_policy")
@@ -657,56 +651,56 @@ model TaxSlab {
 
 /// No site_id. Nobody belongs to a site; where someone punched is where they worked.
 model Employee {
-  id                               String                          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  code                             String                          @unique
-  name                             String
-  dob                              DateTime?                       @db.Date
-  gender                           Gender
-  phone                            String
-  email                            String?
-  address                          String?
-  blood_group                      String?
-  department_id                    String                          @db.Uuid
-  department                       Department                      @relation(fields: [department_id], references: [id])
-  designation                      String
-  pay_group_id                     String                          @db.Uuid
-  pay_group                        PayGroup                        @relation(fields: [pay_group_id], references: [id])
-  status                           EmployeeStatus                  @default(OFFER)
+  id                String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code              String               @unique
+  name              String
+  dob               DateTime?            @db.Date
+  gender            Gender
+  phone             String
+  email             String?
+  address           String?
+  blood_group       String?
+  department_id     String               @db.Uuid
+  department        Department           @relation(fields: [department_id], references: [id])
+  designation       String
+  pay_group_id      String               @db.Uuid
+  pay_group         PayGroup             @relation(fields: [pay_group_id], references: [id])
+  status            EmployeeStatus       @default(OFFER)
   /// Not set while on offer or accepted; required from onboarding on (CHECK employee_joined_on_required)
-  joined_on                        DateTime?                       @db.Date
-  resigned_on                      DateTime?                       @db.Date
-  last_day                         DateTime?                       @db.Date
-  exit_reason                      String?
-  activated_at                     DateTime?                       @db.Timestamptz(6)
-  created_at                       DateTime                        @default(now()) @db.Timestamptz(6)
-  updated_at                       DateTime?                       @updatedAt @db.Timestamptz(6)
-  deleted_at                       DateTime?                       @db.Timestamptz(6)
-  identity                         EmployeeIdentity?
-  statutory                        EmployeeStatutory?
-  pay_group_history                EmployeePayGroup[]
-  salaries                         EmployeeSalary[]
-  faces                            EmployeeFace[]
+  joined_on         DateTime?            @db.Date
+  resigned_on       DateTime?            @db.Date
+  last_day          DateTime?            @db.Date
+  exit_reason       String?
+  activated_at      DateTime?            @db.Timestamptz(6)
+  created_at        DateTime             @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime?            @updatedAt @db.Timestamptz(6)
+  deleted_at        DateTime?            @db.Timestamptz(6)
+  identity          EmployeeIdentity?
+  statutory         EmployeeStatutory?
+  pay_group_history EmployeePayGroup[]
+  salaries          EmployeeSalary[]
+  faces             EmployeeFace[]
   face_registration_authorizations FaceRegistrationAuthorization[]
-  offers                           Offer[]
-  onboarding_tasks                 OnboardingTask[]
-  documents                        Document[]
-  letters                          Letter[]
-  punches                          Punch[]
-  overrides                        AttendanceOverride[]
-  leave_requests                   LeaveRequest[]
-  leave_balances                   LeaveBalance[]
-  leave_adjustments                LeaveAdjustment[]
-  exit_tasks                       ExitTask[]
-  payslips                         Payslip[]
-  exclusions                       PayrollExclusion[]
-  settlements                      Settlement[]
-  advances                         Advance[]
-  loans                            Loan[]
-  recovery_carries                 RecoveryCarry[]
-  salary_holds                     SalaryHold[]
-  held_pay                         HeldPay[]
-  transfer_requests                SiteTransferRequest[]
-  manual_attendance_rows           ManualAttendanceSheetRow[]
+  offers            Offer[]
+  onboarding_tasks  OnboardingTask[]
+  documents         Document[]
+  letters           Letter[]
+  punches           Punch[]
+  overrides         AttendanceOverride[]
+  leave_requests    LeaveRequest[]
+  leave_balances    LeaveBalance[]
+  leave_adjustments LeaveAdjustment[]
+  exit_tasks        ExitTask[]
+  payslips          Payslip[]
+  exclusions        PayrollExclusion[]
+  settlements       Settlement[]
+  advances          Advance[]
+  loans             Loan[]
+  recovery_carries  RecoveryCarry[]
+  salary_holds      SalaryHold[]
+  held_pay          HeldPay[]
+  transfer_requests SiteTransferRequest[]
+  manual_attendance_rows ManualAttendanceSheetRow[]
 
   @@index([pay_group_id])
   @@index([department_id])
@@ -1076,26 +1070,26 @@ model FaceException {
 
 /// One person's attempt at a tablet: tries, the head-turn challenge, who was identified. See face/INTEGRATION.md §2.
 model PunchSession {
-  id                                 String                         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  site_id                            String                         @db.Uuid
-  purpose                            PunchSessionPurpose            @default(PUNCH)
-  status                             PunchSessionStatus             @default(ACTIVE)
-  tries                              Int                            @default(0)
+  id                String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  site_id           String              @db.Uuid
+  purpose           PunchSessionPurpose @default(PUNCH)
+  status            PunchSessionStatus  @default(ACTIVE)
+  tries             Int                 @default(0)
   /// REGISTER: who is registering. PUNCH: who was identified, once identified.
-  employee_id                        String?                        @db.Uuid
+  employee_id       String?             @db.Uuid
   /// A re-registration is bound to the specific one-time HR approval at start.
-  face_registration_authorization_id String?                        @db.Uuid
-  face_registration_authorization    FaceRegistrationAuthorization? @relation(fields: [face_registration_authorization_id], references: [id], onDelete: Restrict)
+  face_registration_authorization_id String? @db.Uuid
+  face_registration_authorization FaceRegistrationAuthorization? @relation(fields: [face_registration_authorization_id], references: [id], onDelete: Restrict)
   /// createPunchSession state (challenge, identification, failures) — no embeddings
-  state                              Json
+  state             Json
   /// Face crops of failed tries, kept only for a manual request (deleted with gate snapshots)
-  crop_keys                          String[]                       @default([])
-  punch_id                           String?                        @db.Uuid
-  face_exception_id                  String?                        @db.Uuid
-  created_at                         DateTime                       @default(now()) @db.Timestamptz(6)
-  updated_at                         DateTime?                      @updatedAt @db.Timestamptz(6)
-  closed_at                          DateTime?                      @db.Timestamptz(6)
-  attempts                           PunchAttempt[]
+  crop_keys         String[]            @default([])
+  punch_id          String?             @db.Uuid
+  face_exception_id String?             @db.Uuid
+  created_at        DateTime            @default(now()) @db.Timestamptz(6)
+  updated_at        DateTime?           @updatedAt @db.Timestamptz(6)
+  closed_at         DateTime?           @db.Timestamptz(6)
+  attempts          PunchAttempt[]
 
   @@index([site_id, created_at])
   @@index([status, created_at])
@@ -1104,20 +1098,20 @@ model PunchSession {
 
 /// HR permits one replacement from any site. Existing templates remain usable until successful capture.
 model FaceRegistrationAuthorization {
-  id           String                              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  employee_id  String                              @db.Uuid
-  employee     Employee                            @relation(fields: [employee_id], references: [id])
-  status       FaceRegistrationAuthorizationStatus @default(APPROVED)
-  reason       String
-  approved_by  String
-  approved_at  DateTime                            @default(now()) @db.Timestamptz(6)
-  expires_at   DateTime                            @db.Timestamptz(6)
-  used_at      DateTime?                           @db.Timestamptz(6)
-  used_site_id String?                             @db.Uuid
-  used_site    Site?                               @relation(fields: [used_site_id], references: [id], onDelete: Restrict)
-  revoked_by   String?
-  revoked_at   DateTime?                           @db.Timestamptz(6)
-  sessions     PunchSession[]
+  id String @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  employee_id String @db.Uuid
+  employee Employee @relation(fields: [employee_id], references: [id])
+  status FaceRegistrationAuthorizationStatus @default(APPROVED)
+  reason String
+  approved_by String
+  approved_at DateTime @default(now()) @db.Timestamptz(6)
+  expires_at DateTime @db.Timestamptz(6)
+  used_at DateTime? @db.Timestamptz(6)
+  used_site_id String? @db.Uuid
+  used_site Site? @relation(fields: [used_site_id], references: [id], onDelete: Restrict)
+  revoked_by String?
+  revoked_at DateTime? @db.Timestamptz(6)
+  sessions PunchSession[]
 
   @@index([employee_id, approved_at])
   @@map("face_registration_authorization")
@@ -1520,9 +1514,6 @@ model Advance {
   status      LoanStatus @default(ACTIVE)
   type_id     String?    @db.Uuid
   type        LoanType?  @relation(fields: [type_id], references: [id])
-  lender      LoanLender @default(OURS)
-  /// The client's name when a client lent
-  lender_name String?
   created_by  String?
   created_at  DateTime   @default(now()) @db.Timestamptz(6)
   updated_at  DateTime?  @updatedAt @db.Timestamptz(6)
@@ -1546,9 +1537,6 @@ model Loan {
   status           LoanStatus @default(ACTIVE)
   type_id          String?    @db.Uuid
   type             LoanType?  @relation(fields: [type_id], references: [id])
-  lender           LoanLender @default(OURS)
-  /// The client's name when a client lent
-  lender_name      String?
   created_by       String?
   created_at       DateTime   @default(now()) @db.Timestamptz(6)
   updated_at       DateTime?  @updatedAt @db.Timestamptz(6)
@@ -1561,31 +1549,31 @@ model Loan {
 /// A kind of loan or advance HR grants, with its limits. Granting checks them; payroll recovers
 /// the instalment fixed at grant, within the overall recovery cap.
 model LoanType {
-  id                 String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  name               String
-  kind               LoanTypeKind
-  active             Boolean        @default(true)
+  id                  String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name                String
+  kind                LoanTypeKind
+  active              Boolean        @default(true)
   /// Most that can be granted, as months of gross (1 = one month's gross); null = no such limit
-  max_gross_multiple Decimal?       @db.Decimal(6, 2)
+  max_gross_multiple  Decimal?       @db.Decimal(6, 2)
   /// Most that can be granted, paise; null = no such limit. With both, the lower applies.
-  max_amount         BigInt?
+  max_amount          BigInt?
   /// Most monthly instalments it may take to recover
-  max_instalments    Int
-  recovery_method    RecoveryMethod @default(EQUAL_INSTALMENTS)
+  max_instalments     Int
+  recovery_method     RecoveryMethod @default(EQUAL_INSTALMENTS)
   /// PCT_OF_GROSS: the share of monthly gross recovered each month
-  recovery_pct       Decimal?       @db.Decimal(6, 2)
+  recovery_pct        Decimal?       @db.Decimal(6, 2)
   /// The most one month's instalment may be, as a share of monthly gross; null = no limit
-  max_instalment_pct Decimal?       @db.Decimal(6, 2)
+  max_instalment_pct  Decimal?       @db.Decimal(6, 2)
   /// Months of service before it can be granted
-  min_service_months Int            @default(0)
+  min_service_months  Int            @default(0)
   /// Only one of this type recovering at a time for a person
-  one_at_a_time      Boolean        @default(true)
-  created_by         String?
-  created_at         DateTime       @default(now()) @db.Timestamptz(6)
-  updated_at         DateTime?      @updatedAt @db.Timestamptz(6)
-  deleted_at         DateTime?      @db.Timestamptz(6)
-  loans              Loan[]
-  advances           Advance[]
+  one_at_a_time       Boolean        @default(true)
+  created_by          String?
+  created_at          DateTime       @default(now()) @db.Timestamptz(6)
+  updated_at          DateTime?      @updatedAt @db.Timestamptz(6)
+  deleted_at          DateTime?      @db.Timestamptz(6)
+  loans               Loan[]
+  advances            Advance[]
 
   @@map("loan_advance_type")
 }

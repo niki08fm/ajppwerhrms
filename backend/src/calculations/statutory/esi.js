@@ -15,26 +15,13 @@ export function computeEsi(applicable, earnedWage, rates) {
 }
 
 /**
- * The contribution-period rule. Blocks run April–September and October–March. ESI applies when
- * it is on for the person (the default) and the ESI wage (the full monthly gross) at the start
- * of a block is within the ceiling; it holds for the whole block even if pay rises above it.
- * Once ESI has been paid in a block it continues to the block's end even if switched off; at
- * the next block it stops by itself if the person is no longer eligible.
+ * The contribution-period rule. Blocks run April–September and October–March. ESI is decided
+ * by gross alone, with no switch to tick: it applies when the ESI wage (the full monthly gross)
+ * at the start of a block is within the ceiling, and holds for the whole block even if pay
+ * rises above it. At the next block it stops by itself if the gross is above the ceiling.
  */
 export function esiEligibility(input, rates) {
   const block = esiContributionPeriod(input.date);
-  const on = input.esi_enabled !== false;
-  if (!on && input.esi_locked_until && input.esi_locked_until >= input.date) {
-    return {
-      applicable: true,
-      esi_locked_until: input.esi_locked_until,
-      block,
-      reason: `Switched off, but ESI was paid in this contribution period, so it continues until ${input.esi_locked_until}`,
-    };
-  }
-  if (!on) {
-    return { applicable: false, esi_locked_until: input.esi_locked_until, block, reason: 'ESI is switched off for this person' };
-  }
   if (input.esi_locked_until && input.esi_locked_until >= input.date) {
     return {
       applicable: true,

@@ -13,9 +13,6 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input, Select } from '@/components/ui/form';
 import { PayslipZipDownload } from './PayslipZipDownload';
-import { MonthPackDownload } from './MonthPackDownload';
-import { useLenders } from '@/pages/payroll/Money';
-import { LoanLenders } from '@/pages/reports/ReportCenter';
 
 const REPORTS = [
   ['summary', 'Summary'],
@@ -30,7 +27,6 @@ const REPORTS = [
   ['change', 'Change vs last month'],
   ['settlements', 'Settlements'],
   ['adhoc', 'One-time adjustments'],
-  ['loans', 'Loans and advances'],
 ];
 
 /** Every report of a generated month, optionally for one company (`AJ` or `TP`). */
@@ -42,12 +38,9 @@ export function Reports({ ym, period, company }) {
   const tab = sp.get('tab') ?? 'summary';
   const [text, setText] = useState('');
   const q = useDebounced(text, 250);
-  const [lender, setLender] = useState('');
-  const lenders = useLenders();
-  const lenderQs = tab !== 'loans' || !lender ? {} : lender.startsWith('CLIENT:') ? { lender: 'CLIENT', lender_name: lender.slice(7) } : { lender };
   const r = useQuery({
-    queryKey: ['report', ym, tab, q, company ?? 'all', lenderQs],
-    queryFn: () => api.get(`/payroll/periods/${ym}/report/${tab}`, { q, company, ...lenderQs }).then((x) => x.data),
+    queryKey: ['report', ym, tab, q, company ?? 'all'],
+    queryFn: () => api.get(`/payroll/periods/${ym}/report/${tab}`, { q, company }).then((x) => x.data),
     placeholderData: (prev) => (prev?.key === tab ? prev : undefined),
   });
   const [exporting, setExporting] = useState(null);
@@ -55,7 +48,7 @@ export function Reports({ ym, period, company }) {
     setExportError(null);
     setExporting(format);
     try {
-      await download(`/payroll/periods/${ym}/report/${tab}?${new URLSearchParams({ format, ...(company ? { company } : {}), ...lenderQs, ...(q ? { q } : {}) })}`, `payroll-${tab}-${ym}${company ? `-${company.toLowerCase()}` : ''}.${format}`);
+      await download(`/payroll/periods/${ym}/report/${tab}?format=${format}${company ? `&company=${company}` : ''}${q ? `&q=${encodeURIComponent(q)}` : ''}`, `payroll-${tab}-${ym}${company ? `-${company.toLowerCase()}` : ''}.${format}`);
     } catch (e) {
       setExportError({ scope: `${scope}:${tab}`, message: errorMessage(e) });
     } finally {
@@ -112,14 +105,11 @@ export function Reports({ ym, period, company }) {
           </button>
         ))}
       </div>
-      <div className="mb-2 flex flex-wrap items-center gap-2">
-      <MonthPackDownload ym={ym} company={company} disabled={!can('reports.export')} />
-      <label className="flex items-center gap-2 text-sm">Report
+      <label className="mb-2 flex items-center gap-2 text-sm">Report
         <Select className="w-64" aria-label="Choose payroll report" value={tab} onChange={e=>setTab(e.target.value)}>
-          {[['Payroll',REPORTS.slice(0,4)],['Statutory',REPORTS.slice(4,8)],['Analysis and adjustments',REPORTS.slice(8,12)],['Money',REPORTS.slice(12)]].map(([label,items])=><optgroup label={label} key={label}>{items.map(([key,name])=><option key={key} value={key}>{name}</option>)}</optgroup>)}
+          {[['Payroll',REPORTS.slice(0,4)],['Statutory',REPORTS.slice(4,8)],['Analysis and adjustments',REPORTS.slice(8)]].map(([label,items])=><optgroup label={label} key={label}>{items.map(([key,name])=><option key={key} value={key}>{name}</option>)}</optgroup>)}
         </Select>
       </label>
-      </div>
       </div>
       <Card>
         <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
@@ -128,14 +118,6 @@ export function Reports({ ym, period, company }) {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <Input className="pl-8" value={text} onChange={(e) => setText(e.target.value)} placeholder="Filter by name or code" aria-label="Filter by name or code" />
             </div>
-          )}
-          {tab === 'loans' && (
-            <Select className="w-48" aria-label="Lent by" value={lender} onChange={(e) => setLender(e.target.value)}>
-              <option value="">Any lender</option>
-              <option value="OURS">Lent by {lenders.data?.ours ?? 'us'}</option>
-              <option value="CLIENT">Lent by any client</option>
-              {(lenders.data?.clients ?? []).map((c) => <option key={c} value={`CLIENT:${c}`}>Lent by {c}</option>)}
-            </Select>
           )}
           <span className="text-[13px] text-muted-foreground num">{rep && tab !== 'summary' && `${rep.rows.length.toLocaleString('en-IN')} rows${q ? ` matching “${q}”` : ''}`}</span>
           <div className="flex-1" />
@@ -161,7 +143,6 @@ export function Reports({ ym, period, company }) {
                 <Notice>{n}</Notice>
               </div>
             ))}
-            {rep.key === 'loans' && Array.isArray(rep.extra?.by_lender) && rep.extra.by_lender.length > 0 && <LoanLenders rows={rep.extra.by_lender} single />}
             {rep.key === 'pt' && Array.isArray(rep.extra?.by_state) && (
               <div className="flex flex-wrap gap-2 px-3 pt-3">
                 {rep.extra.by_state.map((s) => (
@@ -201,7 +182,7 @@ export function Reports({ ym, period, company }) {
                     : cols
                 }
                 rows={rep.rows}
-                rowId={(row) => `${row.ref ?? ''}${row.employee_id ?? ''}${row.code ?? ''}${row.item ?? ''}${row.state ?? ''}${row.department ?? ''}`}
+                rowId={(row) => `${row.employee_id ?? ''}${row.code ?? ''}${row.item ?? ''}${row.state ?? ''}${row.department ?? ''}`}
                 virtualiseAbove={200}
                 maxHeight="62vh"
                 footer={

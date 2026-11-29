@@ -208,12 +208,12 @@ describe('§20.31 Held back', () => {
 });
 
 describe('Reports', () => {
-  it('all thirteen reports build from the snapshot and the bank file carries only positive amounts', async () => {
+  it('all twelve reports build from the snapshot and the bank file carries only positive amounts', async () => {
     f = await buildFixture();
     await submitSteps(f.agent, YM, 6);
     await runAndWait(f.agent, YM);
     const list = await f.agent.get('/api/v1/payroll/reports');
-    expect(list.body.data).toHaveLength(13);
+    expect(list.body.data).toHaveLength(12);
     for (const r of list.body.data) {
       const res = await f.agent.get(`${P}/report/${r.key}`);
       expect(res.status, r.key).toBe(200);
