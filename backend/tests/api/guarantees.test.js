@@ -118,10 +118,12 @@ describe('Attendance corrections', () => {
     expect((await correct({ mode: 'MARK', status: 'HALF_DAY', ot_min: 30, reason_text: 'Half day with overtime' })).status).toBe(422);
     expect((await f.agent.delete(`/api/v1/attendance/overrides/${full.body.data.id}`)).status).toBe(200);
 
-    // A Sunday, the weekly off: a paid day, and every hour worked on it is overtime.
-    const sunday = await correct({ mode: 'MARK', status: 'PRESENT', ot_min: 60, reason_text: 'Called in on Sunday' }, `${YM}-02`);
+    // A Sunday, the weekly off: worked in hours, all overtime; no full or half day.
+    expect((await correct({ mode: 'MARK', status: 'HALF_DAY', reason_text: 'Half a Sunday' }, `${YM}-02`)).status).toBe(422);
+    expect((await correct({ mode: 'MARK', status: 'PRESENT', reason_text: 'Called in on Sunday' }, `${YM}-02`)).status).toBe(422);
+    const sunday = await correct({ mode: 'MARK', status: 'PRESENT', ot_min: 240, reason_text: 'Called in on Sunday' }, `${YM}-02`);
     expect(sunday.status).toBe(201);
-    expect(sunday.body.data).toMatchObject({ status: 'OFF_WORKED', day_value: 1, worked_min: 495, ot_min: 495 + 60 });
+    expect(sunday.body.data).toMatchObject({ status: 'OFF_WORKED', day_value: 1, worked_min: 240, ot_min: 240 });
     expect((await f.agent.delete(`/api/v1/attendance/overrides/${sunday.body.data.id}`)).status).toBe(200);
   });
 

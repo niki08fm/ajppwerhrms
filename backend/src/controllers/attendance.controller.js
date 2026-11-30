@@ -247,17 +247,17 @@ async function dayFromTimes(db, employeeId, date, t) {
 
 /**
  * A day HR marks instead of giving times. On a working day: a full day (with any overtime
- * entered directly), a half day, or absent. On an off day the mark says whether it was
- * worked: the off day is paid either way, and the hours worked (plus any overtime entered)
- * are overtime.
+ * entered directly), a half day, or absent. On a holiday or weekly off there is no full or
+ * half day: it is either not worked, or worked for the hours entered, and those hours are
+ * all overtime. The off day is paid either way.
  */
 function markedDay(row, status, otMin) {
   const c = row.context;
   const full = c.standard_min;
   const worked = status === 'PRESENT' ? full : status === 'HALF_DAY' ? Math.round(full / 2) : 0;
   if (c.kind !== 'WORKING') {
-    const offStatus = c.kind === 'HOLIDAY' ? (worked ? 'HOLIDAY_WORKED' : 'HOLIDAY') : worked ? 'OFF_WORKED' : 'WEEKLY_OFF';
-    return { status: offStatus, day_value: 1, worked_min: worked, ot_min: worked + (status === 'PRESENT' ? otMin ?? 0 : 0), late_min: 0 };
+    const hours = status === 'PRESENT' ? otMin ?? 0 : 0;
+    return { status: hours > 0 ? (c.kind === 'HOLIDAY' ? 'HOLIDAY_WORKED' : 'OFF_WORKED') : c.kind === 'HOLIDAY' ? 'HOLIDAY' : 'WEEKLY_OFF', day_value: 1, worked_min: hours, ot_min: hours, late_min: 0 };
   }
   return { status, day_value: status === 'PRESENT' ? 1 : status === 'HALF_DAY' ? 0.5 : 0, worked_min: worked, ot_min: status === 'PRESENT' ? otMin : 0, late_min: 0 };
 }
@@ -272,8 +272,11 @@ async function writeOverride(tx, b, actor, ip) {
     proposed = r.values;
     times = { in_min: r.in_min, out_min: r.out_min };
   } else {
-    // Extra overtime goes with a full day, on a working day or an off day (where the day's hours are overtime already).
-    if (b.ot_min > 0 && b.status !== 'PRESENT') throw new AppError('VALIDATION', 'Overtime goes with a full day.', 422, 'ot_min');
+    if (row.context.kind !== 'WORKING') {
+      // A holiday or weekly off is worked in hours, all overtime: no full or half day.
+      if (b.status === 'HALF_DAY') throw new AppError('VALIDATION', 'A holiday or weekly off has no half day: enter the hours worked.', 422, 'status');
+      if (b.status === 'PRESENT' && !(b.ot_min > 0)) throw new AppError('VALIDATION', 'Enter the hours worked on the holiday or weekly off. They are paid as overtime.', 422, 'ot_min');
+    } else if (b.ot_min > 0 && b.status !== 'PRESENT') throw new AppError('VALIDATION', 'Overtime goes with a full day.', 422, 'ot_min');
     proposed = markedDay(row, b.status, b.ot_min);
   }
   // Compare against the day as it stands: a correction that changes nothing is noise in the audit trail.

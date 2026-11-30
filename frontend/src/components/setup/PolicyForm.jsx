@@ -182,7 +182,7 @@ export function PolicyForm({ kind, rules, onChange }) {
           {banded ? (
             <Field label="Multiplier" hint="Set by the salary bands below">{(id) => <Input id={id} value="By salary band" disabled />}</Field>
           ) : (
-            <Field label="Multiplier" hint="Any rate, e.g. 0.5, 0.8, 1 or 2. Same for everyone; add salary bands to vary it.">{(id) => <Input id={id} type="number" step="0.01" min={0.1} max={5} value={rules.multiplier} onChange={(e) => set({ multiplier: num(e.target.value) })} />}</Field>
+            <Field label="Multiplier" hint="Times the hourly rate: 0.2 = 20%, 0.3 = 30%, 1 = normal rate, 2 = double. Same for everyone; add salary bands to vary it.">{(id) => <Input id={id} type="number" step="0.01" min={0.1} max={5} value={rules.multiplier} onChange={(e) => set({ multiplier: num(e.target.value) })} />}</Field>
           )}
           <Field label="Worked out on">
             {(id) => (

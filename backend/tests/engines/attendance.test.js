@@ -205,6 +205,24 @@ describe('§20.20 Work on a holiday or weekly off is overtime', () => {
   });
 });
 
+describe('Worked example: every working day present plus 4 hours on a Sunday', () => {
+  it('November: 30 paid days, no LOP, gross ₹30,000 plus 4 overtime hours at 0.3×', () => {
+    const punches = {};
+    for (const d of monthDates('2026-11')) if (dayName(d) !== 'SUN') punches[d] = fullDay(d);
+    punches['2026-11-08'] = [punch('2026-11-08', '09:00', 'IN'), punch('2026-11-08', '13:00', 'OUT')]; // Sunday, 4 hours
+    const rules = { multiplier: 0.3, base: 'GROSS', divisor: null, hours_per_day: 8, after_min: 0, rounding_min: 30, monthly_cap_min: null, daily_cap_min: null, gross_bands: [], counts_from: 'SHIFT_END' };
+    const m = runEmployeeMonth({ ym: '2026-11', joined_on: '2025-01-01', last_day: null, weekly_off: ['SUN'], holidays: [], shift_start_min: SHIFT_START, policies: [ATTENDANCE, policy('OVERTIME', rules)], punches, leave: {}, overrides: {} });
+    expect(m.totals).toMatchObject({ paid_days: 30, lop_days: 0, ot_min: 240, offday_ot_min: 240 });
+
+    // Calendar divisor 30: an hour of ₹30,000 is ₹30,000 ÷ (30 × 8) = ₹125; 4 hours at 0.3× = ₹150.
+    const p = assemblePayslip(payslipInput({ ym: '2026-11', monthly_gross: R(30000), attendance: m.totals, divisor: 30, overtime_rules: rules }));
+    expect(p.lines.find((l) => l.kind === 'OT')).toMatchObject({ amount: R(150) });
+    expect(p.gross).toBe(R(30000) + R(150));
+    // Net = gross less the month's deductions (PF, PT, tax).
+    expect(p.net).toBe(p.gross - p.lines.filter((l) => l.kind === 'DEDUCTION').reduce((a, l) => a + l.amount, 0));
+  });
+});
+
 describe('Late logins and early punch-outs are flagged, never deducted', () => {
   it('a month of late arrivals and early exits costs no pay, and both are counted', () => {
     const input = september({ policies: [NINE_HOUR_DAY, WEEKOFF_PAID, HOLIDAY_PAID], shift_end_min: SHIFT_END });

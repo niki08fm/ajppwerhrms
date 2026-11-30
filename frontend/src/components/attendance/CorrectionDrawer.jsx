@@ -164,7 +164,7 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
   // Overtime typed instead of an out time needs a shift end, so only on a working day.
   const canOt = !!c?.ot && c.kind === 'WORKING';
   // Extra overtime on a marked full day: any day, since off-day hours are overtime too.
-  const canMarkOt = !!c?.ot;
+  const canMarkOt = !!c?.ot || (!!c && c.kind !== 'WORKING');
   const preview = useQuery({
     queryKey: ['correction-preview', employeeId, date, params],
     queryFn: () => api.post('/attendance/overrides/preview', { employee_id: employeeId, work_date: date, ...params }).then((r) => r.data),
@@ -243,14 +243,21 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
     onError: (error) => toast.error(errorMessage(error)),
   });
   const off = c && c.kind !== 'WORKING';
-  const markOptions = [
-    { value: 'PRESENT', label: off ? 'Worked full day' : 'Full day' },
-    { value: 'HALF_DAY', label: off ? 'Worked half day' : 'Half day' },
-    { value: 'ABSENT', label: off ? 'Not worked' : 'Absent' },
-  ];
+  // A holiday or weekly off has no full or half day: it is worked in hours, all overtime.
+  const markOptions = off
+    ? [
+        { value: 'PRESENT', label: 'Worked (hours)' },
+        { value: 'ABSENT', label: 'Not worked' },
+      ]
+    : [
+        { value: 'PRESENT', label: 'Full day' },
+        { value: 'HALF_DAY', label: 'Half day' },
+        { value: 'ABSENT', label: 'Absent' },
+      ];
+  const offHoursOk = !(off && mark.status === 'PRESENT') || Number(mark.ot || 0) > 0;
   const validOt = (v) => Number.isFinite(Number(v || 0)) && Number(v || 0) >= 0;
   const timesOk = inMin !== null && saveOut !== null && !!p && !preview.isError && validOt(times.ot);
-  const ok = canEdit && reason.trim().length >= 3 && (mode === 'TIMES' ? timesOk : !!mark.status && validOt(mark.ot)) && !save.isPending && !revert.isPending;
+  const ok = canEdit && reason.trim().length >= 3 && (mode === 'TIMES' ? timesOk : !!mark.status && validOt(mark.ot) && offHoursOk) && !save.isPending && !revert.isPending;
   const emp = d?.employee;
   const now = monthlyDay ?? d?.day ?? d?.override ?? d?.computed;
   const required = monthlyDay?.required_shift_min ?? d?.required_shift_min ?? now?.required_shift_min ?? c?.standard_min;
@@ -431,9 +438,9 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
                     options={markOptions}
                   />
                   {canMarkOt && mark.status === 'PRESENT' && (
-                    <Field label={off ? 'Extra overtime (hours)' : 'Overtime (hours)'} hint={off ? 'The day’s hours are overtime already' : undefined} className="max-w-52">
+                    <Field label={off ? 'Hours worked' : 'Overtime (hours)'} required={off} hint={off ? 'All of it is overtime, paid at the overtime rate' : undefined} className="max-w-60">
                       {(id) => (
-                        <Input id={id} type="number" min={0} step={c.ot.rounding_min / 60} value={mark.ot} onChange={(e) => editMark({ ot: e.target.value })} />
+                        <Input id={id} type="number" min={0} step={c.ot ? c.ot.rounding_min / 60 : 0.25} value={mark.ot} onChange={(e) => editMark({ ot: e.target.value })} />
                       )}
                     </Field>
                   )}
