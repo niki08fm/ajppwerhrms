@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import { addMonths, COMPANIES, companyOf, formatYearMonth } from '@ajpwer/shared';
+import { addMonths, COMPANIES, companyOf, formatLongDate, formatYearMonth } from '@ajpwer/shared';
 import { decryptPII } from '../utils/crypto.js';
 import { n } from '../utils/dbDates.js';
 import { AppError } from '../utils/errors.js';
@@ -159,9 +159,9 @@ export async function buildReport(db, ym, key, opts) {
           ifsc: m.bank.ifsc,
           bank: m.bank.name,
           amount,
-          type: st ? 'Settlement' : 'Salary',
         });
       }
+      rows.forEach((row, i) => { row.sno = i + 1; });
       const notes = [];
       if (held.length) notes.push(`${held.length} salar${held.length === 1 ? 'y is' : 'ies are'} on hold and not in this file.`);
       if (separate.length) notes.push(`${separate.length} F&F${separate.length === 1 ? ' was' : 's were'} paid separately and ${separate.length === 1 ? 'is' : 'are'} not in this file.`);
@@ -171,12 +171,12 @@ export async function buildReport(db, ym, key, opts) {
         title,
         pii: true,
         columns: [
+          { key: 'sno', label: 'S.No', serial: true },
           { key: 'code', label: 'Code', mono: true },
           { key: 'name', label: 'Beneficiary' },
           { key: 'account', label: 'Account', mono: true },
           { key: 'ifsc', label: 'IFSC', mono: true },
           { key: 'bank', label: 'Bank' },
-          { key: 'type', label: 'Type' },
           { key: 'amount', label: 'Amount', money: true },
         ],
         rows,
@@ -451,6 +451,33 @@ const days = (v) => Math.round(v * 100) / 100;
  * Components and adhoc items get a column each, named as they are in the month; columns a
  * month does not use (VPF, recoveries, off-day pay…) are left out.
  */
+const SECTION_ORDER = { ACTIVE: 0, JOINER: 1, EXIT: 2 };
+export const REGISTER_SECTIONS = [
+  { key: 'ACTIVE', label: 'Regular employees' },
+  { key: 'JOINER', label: 'Joiners this month' },
+  { key: 'EXIT', label: 'Exits this month' },
+];
+
+/**
+ * Where a payslip sits in the register (regular, joiner or exit) and its remarks: joined, last
+ * day and F&F, salary on hold, held salary released from earlier months.
+ */
+function registerStatus(s, m, st, ym) {
+  const inMonth = (d) => !!d && d.slice(0, 7) === ym;
+  const joined = m.employee?.joined_on;
+  const lastDay = m.employee?.last_day;
+  const leaving = !!st || !!m.final_month_ym || inMonth(lastDay);
+  const remarks = [];
+  if (inMonth(joined)) remarks.push(`Joined ${formatLongDate(joined)}`);
+  if (leaving) remarks.push(`Exit${lastDay ? `: last day ${formatLongDate(lastDay)}` : ''}`);
+  if (st) remarks.push(st.paid_separately ? 'F&F paid separately' : 'F&F paid with this payroll');
+  if (m.final_month_ym && m.final_month_ym !== ym) remarks.push(`Final month ${formatYearMonth(m.final_month_ym)} paid with the F&F`);
+  if (m.held) remarks.push(`Salary on hold${m.held.reason ? `: ${m.held.reason}` : ''}`);
+  const released = s.lines.filter((l) => l.kind === 'HELD').map((l) => l.code.slice('HELD:'.length)).filter(Boolean);
+  if (released.length) remarks.push(`Previous held salary released (${released.map(formatYearMonth).join(', ')})`);
+  return { section: leaving ? 'EXIT' : inMonth(joined) ? 'JOINER' : 'ACTIVE', remarks: remarks.join('; ') };
+}
+
 async function registerReport(db, period, slips, opts) {
   const fixedNames = namesOf(slips, isComponent);
   const earnedNames = namesOf(slips, isEarnedComponent);
@@ -543,11 +570,7 @@ async function registerReport(db, period, slips, opts) {
       ifsc: m.bank?.ifsc ?? '',
       // The account holder's name is not recorded separately; salary accounts are in the employee's name.
       account_name: m.employee.name,
-      payment: m.held
-        ? 'On hold'
-        : st
-          ? `F&F${st.paid_separately ? ', paid separately' : ''}${m.final_month_ym ? ` (final month ${formatYearMonth(m.final_month_ym)})` : ''}`
-          : 'Bank',
+      ...registerStatus(s, m, st, period.period_ym),
     };
     for (const c of fixedNames) r[`fixed:${c}`] = componentFull(c);
     for (const c of earnedNames) r[`earned:${c}`] = sumLines(s, (l) => isEarnedComponent(l) && l.name === c);
@@ -556,9 +579,9 @@ async function registerReport(db, period, slips, opts) {
     for (const a of reimbursementNames) r[`reimb:${a}`] = sumLines(s, (l) => l.kind === 'REIMBURSEMENT' && l.name === a);
     return r;
   });
-  rows.sort((a, b) => a.department.localeCompare(b.department) || a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
-  // Held pay and settlements change how a row is paid; show it only when a month has them.
-  if (rows.some((r) => r.payment !== 'Bank')) columns.push(col('bank', 'payment', 'Payment', { width: 16 }));
+  // Regular employees first, then the month's joiners, then its exits.
+  rows.sort((a, b) => SECTION_ORDER[a.section] - SECTION_ORDER[b.section] || a.department.localeCompare(b.department) || a.name.localeCompare(b.name) || a.code.localeCompare(b.code));
+  columns.push(col('bank', 'remarks', 'Remarks', { width: 40 }));
 
   // A one-row header (on screen, CSV) needs fixed and earned columns told apart: "Fixed Basic" beside "Basic".
   for (const c of columns) if (c.group === 'fixed') c.flat_label = `Fixed ${c.label}`;
@@ -641,14 +664,32 @@ async function registerXLSX(r) {
     else if (c.days) cell.alignment = { horizontal: 'center', vertical: 'middle' };
     else cell.alignment = { vertical: 'middle' };
   };
+  // Regular employees, then joiners, then exits, each under its own heading row.
+  const sectioned = r.rows.some((row) => row.section && row.section !== 'ACTIVE');
+  let current = null;
   for (const row of r.rows) {
+    if (sectioned && row.section !== current) {
+      current = row.section;
+      const count = r.rows.filter((x) => x.section === current).length;
+      const label = REGISTER_SECTIONS.find((x) => x.key === current)?.label ?? current;
+      const heading = ws.addRow([`${label} (${count})`]);
+      ws.mergeCells(heading.number, 1, heading.number, r.columns.length);
+      Object.assign(heading.getCell(1), {
+        font: { bold: true, size: 10, name: 'Calibri', color: { argb: 'FF1B3A5C' } },
+        fill: fill(current === 'EXIT' ? 'FFFCE4D6' : current === 'JOINER' ? 'FFE2EFDA' : 'FFD9E1F2'),
+        alignment: { vertical: 'middle', indent: 1 },
+        border: BORDER,
+      });
+      heading.height = 18;
+    }
     const added = ws.addRow(r.columns.map((c) => cellValue(c, row)));
     r.columns.forEach((c, i) => style(added.getCell(i + 1), c));
+    if (row.remarks) added.getCell(r.columns.findIndex((c) => c.key === 'remarks') + 1).alignment = { vertical: 'middle', wrapText: true };
   }
 
   // TOTAL: a sum of each money column, with the computed figure cached for viewers that do not recalculate.
   const first = 3;
-  const last = 2 + r.rows.length;
+  const last = ws.lastRow.number;
   const total = ws.addRow(r.columns.map((c, i) => {
     if (i === 0) return 'TOTAL';
     if (!c.money) return '';
@@ -664,6 +705,9 @@ async function registerXLSX(r) {
 
   // Names and IDs stay in view while scrolling across; both header rows stay in view down.
   ws.views = [{ state: 'frozen', xSplit: 4, ySplit: 2 }];
+  // Printed on A3 landscape, three pages across; every page repeats the header rows and the name columns.
+  Object.assign(ws.pageSetup, { paperSize: 8, orientation: 'landscape', fitToPage: true, fitToWidth: 3, fitToHeight: 0, printTitlesRow: '1:2', printTitlesColumn: 'A:D', margins: { left: 0.25, right: 0.25, top: 0.4, bottom: 0.45, header: 0.2, footer: 0.2 } });
+  ws.headerFooter.oddFooter = `&L&8${String(r.title ?? 'Salary register').replace(/&/g, '&&')}&R&8Page &P of &N`;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
 
@@ -687,24 +731,138 @@ export function reportCSV(r) {
   return toCSV(rows, cols);
 }
 
+const INK = 'FF092733';
+const TEAL = 'FF148B80';
+const MUTED = 'FF607784';
+const BAND = 'FFF5F9FA';
+const TOTAL_FILL = 'FFE8F5F2';
+const LINE = { style: 'thin', color: { argb: 'FFD3DEE2' } };
+
+/** A column's width from its heading and its longest value, within sensible limits. */
+function fitWidth(c, rows) {
+  const longest = rows.reduce((m, row) => {
+    const v = row[c.key];
+    const text = c.money ? (Number(v ?? 0) / 100).toLocaleString('en-IN', { minimumFractionDigits: 2 }) : String(v ?? '');
+    return Math.max(m, ...text.split('\n').map((t) => t.length));
+  }, 0);
+  const heading = Math.max(...String(c.label).split(' ').map((w) => w.length), Math.ceil(String(c.label).length / 2));
+  // Codes and account numbers (monospace) never wrap: give them room for the wider font.
+  const room = c.mono ? Math.ceil(longest * 1.15) + 3 : longest + 2;
+  return Math.min(c.key === 'remarks' || c.key === 'notes' || c.key === 'reason' ? 48 : c.mono ? 30 : 36, Math.max(c.serial ? 6 : c.money ? 13 : 9, room, heading + 2));
+}
+
+/**
+ * Every report's spreadsheet: the company and report title on top, a coloured header row that
+ * stays in view and repeats on each printed page, banded rows with borders, rupee amounts in
+ * Indian format, a TOTAL row of sums, the report's notes below, and a page set up to print.
+ */
 export async function reportXLSX(r) {
   if (r.layout === 'register') return registerXLSX(r);
   const wb = new ExcelJS.Workbook();
   wb.creator = 'AJPWER Workforce';
-  const ws = wb.addWorksheet(r.key);
-  ws.columns = r.columns.map((c) => ({ header: c.label, key: c.key, width: Math.max(12, c.label.length + 2), style: c.money ? { numFmt: '#,##,##0.00' } : undefined }));
-  for (const row of r.rows) {
-    const o = {};
-    for (const c of r.columns) o[c.key] = c.money ? Number(row[c.key] ?? 0) / 100 : row[c.key];
-    ws.addRow(o);
-  }
+  wb.created = new Date();
+  const name = String(r.title ?? r.key).split(' — ')[0].replace(/[\\/*?:[\]]/g, '').slice(0, 31) || 'Report';
+  const ws = wb.addWorksheet(name, { properties: { defaultRowHeight: 18 } });
+  const cols = r.columns;
+  const count = Math.max(cols.length, 1);
+  ws.columns = cols.map((c) => ({ key: c.key, width: fitWidth(c, r.rows) }));
+
+  const banner = (row, value, font, height, fillArgb) => {
+    ws.mergeCells(row, 1, row, count);
+    const cell = ws.getCell(row, 1);
+    Object.assign(cell, { value, font: { name: 'Calibri', ...font }, alignment: { vertical: 'middle', wrapText: true } });
+    if (fillArgb) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fillArgb } };
+    ws.getRow(row).height = height;
+  };
+  banner(1, r.company_name ?? 'AJPWER Workforce', { size: 15, bold: true, color: { argb: INK } }, 24);
+  banner(2, r.title ?? r.key, { size: 12, bold: true, color: { argb: TEAL } }, 20);
+  const generated = `Generated ${new Date().toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' })} IST · ${r.rows.length} row${r.rows.length === 1 ? '' : 's'}`;
+  banner(3, generated, { size: 9, color: { argb: MUTED } }, 16);
+  const headRow = 5;
+
+  // Header.
+  const head = ws.getRow(headRow);
+  head.height = 32;
+  cols.forEach((c, i) => {
+    Object.assign(head.getCell(i + 1), {
+      value: c.flat_label ?? c.label,
+      font: { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } },
+      fill: { type: 'pattern', pattern: 'solid', fgColor: { argb: TEAL } },
+      alignment: { horizontal: c.money || c.serial ? 'center' : 'left', vertical: 'middle', wrapText: true, indent: c.money || c.serial ? 0 : 1 },
+      border: { top: LINE, left: LINE, bottom: LINE, right: LINE },
+    });
+  });
+
+  // Rows.
+  const valueOf = (c, row) => {
+    const v = row[c.key];
+    if (c.money) return v === null || v === undefined || v === '' ? null : Number(v) / 100;
+    return v === undefined ? null : v;
+  };
+  const styleCell = (cell, c, i, { total = false } = {}) => {
+    const numeric = c.money || typeof cell.value === 'number';
+    cell.font = { name: c.mono ? 'Consolas' : 'Calibri', size: c.mono ? 9.5 : 10, bold: total, color: { argb: INK } };
+    // Identifiers (UAN, account, IFSC, codes) stay on one line; names and remarks wrap.
+    const identifier = c.mono || /^(uan|account|ifsc|code|esi_number|ip_number|pan)$/.test(c.key);
+    cell.alignment = { vertical: 'middle', horizontal: c.serial ? 'center' : numeric ? 'right' : 'left', wrapText: !numeric && !identifier, indent: numeric || c.serial ? 0 : 1 };
+    cell.border = { top: LINE, left: LINE, bottom: LINE, right: LINE };
+    if (c.money) cell.numFmt = '#,##,##0.00;[Red]-#,##,##0.00';
+    else if (typeof cell.value === 'number' && !c.serial) cell.numFmt = Number.isInteger(cell.value) ? '#,##0' : '#,##0.00';
+    if (total) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL_FILL } };
+    else if (i % 2) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: BAND } };
+  };
+  r.rows.forEach((row, i) => {
+    const added = ws.getRow(headRow + 1 + i);
+    cols.forEach((c, j) => {
+      const cell = added.getCell(j + 1);
+      cell.value = valueOf(c, row);
+      styleCell(cell, c, i);
+    });
+  });
+  const firstData = headRow + 1;
+  const lastData = headRow + r.rows.length;
+
+  // TOTAL: sums of money columns as formulas, with the figure cached for viewers that do not recalculate.
   if (r.totals) {
-    const o = {};
-    for (const c of r.columns) o[c.key] = c.money && typeof r.totals[c.key] === 'number' ? r.totals[c.key] / 100 : r.totals[c.key];
-    const tr = ws.addRow(o);
-    tr.font = { bold: true };
+    const t = ws.getRow(lastData + 1);
+    t.height = 22;
+    cols.forEach((c, j) => {
+      const cell = t.getCell(j + 1);
+      const v = r.totals[c.key];
+      if (c.money && typeof v === 'number') {
+        const letter = columnLetter(j + 1);
+        cell.value = r.rows.length ? { formula: `SUM(${letter}${firstData}:${letter}${lastData})`, result: v / 100 } : 0;
+      } else cell.value = j === 0 && (v === undefined || v === '') ? 'TOTAL' : typeof v === 'number' ? v : (v ?? null);
+      styleCell(cell, c, 0, { total: true });
+      cell.border = { top: { style: 'medium', color: { argb: TEAL } }, left: LINE, bottom: { style: 'medium', color: { argb: TEAL } }, right: LINE };
+    });
   }
-  ws.getRow(1).font = { bold: true };
-  ws.views = [{ state: 'frozen', xSplit: 2, ySplit: 1 }];
+
+  // Notes under the table.
+  const notes = [...(r.notes ?? [])].filter(Boolean);
+  let row = lastData + (r.totals ? 3 : 2);
+  for (const note of notes) {
+    ws.mergeCells(row, 1, row, count);
+    Object.assign(ws.getCell(row, 1), { value: note, font: { name: 'Calibri', size: 9, italic: true, color: { argb: MUTED } }, alignment: { wrapText: true, vertical: 'top' } });
+    ws.getRow(row).height = Math.max(16, Math.ceil(note.length / Math.max(40, count * 12)) * 14);
+    row += 1;
+  }
+
+  // Header and name stay in view; the header repeats on every printed page.
+  const nameAt = cols.findIndex((c) => c.key === 'name');
+  ws.views = [{ state: 'frozen', ySplit: headRow, xSplit: nameAt >= 0 && nameAt < 4 ? nameAt + 1 : 0, showGridLines: false }];
+  if (r.rows.length) ws.autoFilter = { from: { row: headRow, column: 1 }, to: { row: headRow, column: count } };
+  const totalWidth = ws.columns.reduce((a, c) => a + (c.width ?? 10), 0);
+  Object.assign(ws.pageSetup, {
+    paperSize: 9,
+    orientation: totalWidth > 110 ? 'landscape' : 'portrait',
+    fitToPage: true,
+    fitToWidth: 1,
+    fitToHeight: 0,
+    printTitlesRow: `${headRow}:${headRow}`,
+    horizontalCentered: true,
+    margins: { left: 0.35, right: 0.35, top: 0.5, bottom: 0.55, header: 0.25, footer: 0.25 },
+  });
+  ws.headerFooter.oddFooter = `&L&8${String(r.company_name ?? 'AJPWER Workforce').replace(/&/g, '&&')} · ${String(r.title ?? '').replace(/&/g, '&&')}&R&8Page &P of &N`;
   return Buffer.from(await wb.xlsx.writeBuffer());
 }

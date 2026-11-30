@@ -114,7 +114,7 @@ describe('Salary register: the payroll statement layout', () => {
     expect(labels('attendance')).toEqual(['Days in Month', 'Payable Days', 'Loss of Pay Days', 'OT Days']);
     expect(labels('earned')).toEqual(['Basic', 'HRA', 'Special Allowance', 'Overtime', 'Birthday bonus', 'Work anniversary', 'Gross Earned Salary']);
     expect(labels('deductions')).toEqual(['Employee PF', 'Employee ESI', 'Professional Tax', 'TDS', 'Canteen', 'Total Deductions', 'Net Salary', 'Reimbursements', 'Net Pay/Bank Transfer']);
-    expect(labels('bank')).toEqual(['Bank Name', 'Account Number', 'IFSC Code', 'Name on the Account']);
+    expect(labels('bank')).toEqual(['Bank Name', 'Account Number', 'IFSC Code', 'Name on the Account', 'Remarks']);
   });
 
   it('fills each row from the payslip, grouped by department then name', async () => {

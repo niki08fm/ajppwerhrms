@@ -67,7 +67,9 @@ describe('Downloadable attendance registers', () => {
     expect(report.headers['content-disposition']).toContain(`attendance-summary-${YM}.xlsx`);
     expect(report.headers['cache-control']).toBe('no-store');
     const sheet = (await workbook(report)).getWorksheet('Monthly summary');
-    expect(sheet.getRow(6).getCell(13).value).toBe('Late minutes');
+    expect(sheet.getRow(6).getCell(13).value).toBe('OT hours');
+    expect(sheet.getRow(6).getCell(14).value).toBe('Late minutes');
+    expect(sheet.getRow(6).getCell(15).value).toBe('Corrected days');
     expect([7, 8, 9].map((i) => sheet.getRow(i).getCell(1).value)).toEqual(['T001', 'T002', 'T003']);
     expect(sheet.getRow(10).getCell(2).value).toBe('TOTAL');
     const filtered = await download('monthly', { ym: YM, report: 'summary', format: 'xlsx', q: 'Person B', dept: f.deptId, pay_group: f.payGroupId, site: f.siteId });
@@ -131,7 +133,7 @@ describe('Downloadable attendance registers', () => {
     expect(sheet.getRow(3).getCell(1).value).toContain('TOTAL FINAL LOP: 1 days');
   });
 
-  it('exports employees as rows, every month date as IN/OUT/OT columns, missing highlights and final attendance totals', async () => {
+  it('exports a block per person for A4 portrait: status, in and out below each date, corrected days in violet, and month totals', async () => {
     // This fixture intentionally separates an unpaid absence from an approved
     // paid leave day; automatic cover is tested by the earlier leave case.
     const leavePolicy = await prisma.policy.findFirst({ where: { kind: 'LEAVE' } });
@@ -149,43 +151,41 @@ describe('Downloadable attendance registers', () => {
     expect((await f.agent.post(`/api/v1/leave/${paid.body.data.id}/decide`).send({ decision: 'APPROVE' })).status).toBe(200);
     const response = await download('monthly', { ym: YM, report: 'detailed', format: 'xlsx' });
     const book = await workbook(response);
-    const sheet = book.getWorksheet('Monthly register');
-    expect(book.worksheets).toHaveLength(1);
-    expect(sheet.views[0]).toMatchObject({ state: 'frozen', xSplit: 3, ySplit: 7 });
-    expect(sheet.columnCount).toBe(3 + 31 * 3 + 9);
-    expect(sheet.rowCount).toBe(7 + 3 + 1);
-    expect([8, 9, 10].map((i) => sheet.getRow(i).getCell(1).value)).toEqual(['T001', 'T002', 'T003']);
-    for (let day = 1; day <= 31; day++) {
-      const start = 4 + (day - 1) * 3;
-      expect(sheet.getRow(6).getCell(start).value).toContain(`${String(day).padStart(2, '0')} Aug 2026`);
-      expect([0, 1, 2].map((offset) => sheet.getRow(7).getCell(start + offset).value)).toEqual(['IN', 'OUT', 'OT hours']);
-      for (const row of [8, 9, 10]) {
-        expect(sheet.getRow(row).getCell(start).value).not.toBeNull();
-        expect(sheet.getRow(row).getCell(start + 2).value === '' || typeof sheet.getRow(row).getCell(start + 2).value === 'number').toBe(true);
-      }
-    }
-    const a = sheet.getRow(8), b = sheet.getRow(9);
-    expect(a.getCell(10).value).toBe('09:00');
-    expect(a.getCell(11).value).toBe('Missing');
-    expect(a.getCell(11).fill.fgColor.argb).toBe('FFF3D7');
-    expect(a.getCell(11).note).toContain('Missing punch-out');
-    expect(a.getCell(10).fill.fgColor.argb).not.toBe('FFF3D7');
-    expect(b.getCell(13).value).toBe('Missing');
-    expect(b.getCell(13).fill.fgColor.argb).toBe('FFF3D7');
-    expect(b.getCell(14).value).toBe('17:30');
-    const c = sheet.getRow(10);
-    expect(c.getCell(16).value).toBe('Absent');
-    expect(c.getCell(17).value).toBe('');
-    expect(c.getCell(18).value).toBe('');
-    expect(c.getCell(16).fill.fgColor.argb).toBe('FCECEE');
-    expect(c.getCell(16).note).toContain('Recorded IN: 09:00');
-    expect(c.getCell(19).value).toBe('On leave');
-    expect(c.getCell(20).value).toBe('');
-    expect(c.getCell(21).value).toBe('');
-    expect(c.getCell(19).fill.fgColor.argb).toBe('E5F5FC');
-    expect(c.getCell(19).note).toContain('SL paid leave');
-    const totalCol = (label) => sheet.getRow(7).values.findIndex((value) => value === label);
-    expect(sheet.getRow(7).getCell(sheet.columnCount).value).toBe('Late minutes');
+    expect(book.worksheets.map((w) => w.name)).toEqual(['Attendance details', 'Month totals']);
+    const sheet = book.getWorksheet('Attendance details');
+    // A4 portrait: a label column and 16 date columns; each person is a block that grows down.
+    expect(sheet.pageSetup).toMatchObject({ paperSize: 9, orientation: 'portrait', fitToWidth: 1 });
+    expect(sheet.columnCount).toBe(17);
+    // Blocks of 13 rows from row 7: name, totals, then two halves of date / status / in / out / OT.
+    const block = (i) => 7 + i * 13;
+    expect([0, 1, 2].map((i) => String(sheet.getRow(block(i)).getCell(1).value))).toEqual([expect.stringContaining('T001'), expect.stringContaining('T002'), expect.stringContaining('T003')]);
+    expect(sheet.getRow(block(0) + 2).getCell(2).value).toBe('01\nSa');
+    expect(sheet.getRow(block(0) + 7).getCell(2).value).toBe('17\nMo');
+    expect([3, 4, 5, 6].map((o) => sheet.getRow(block(0) + o).getCell(1).value)).toEqual(['Status', 'In', 'Out', 'OT h']);
+    // Day 3 (column 4): A punched in, never out.
+    const cell = (person, row, day) => sheet.getRow(block(person) + (day <= 16 ? 3 : 8) + row).getCell((day <= 16 ? day : day - 16) + 1);
+    expect(cell(0, 1, 3).value).toBe('09:00');
+    expect(cell(0, 2, 3).value).toBe('Missing');
+    expect(cell(0, 2, 3).fill.fgColor.argb).toBe('FFF0CF');
+    // Day 4: B has no punch-in.
+    expect(cell(1, 1, 4).value).toBe('Missing');
+    expect(cell(1, 2, 4).value).toBe('17:30');
+    // Day 5: C marked absent by HR — violet, with a note saying so; no times.
+    expect(cell(2, 0, 5).value).toBe('A');
+    expect(cell(2, 0, 5).fill.fgColor.argb).toBe('EEE8FA');
+    expect(cell(2, 0, 5).note).toContain('Corrected by HR');
+    expect(cell(2, 1, 5).value).toBeNull();
+    // Day 6: approved paid leave.
+    expect(cell(2, 0, 6).value).toBe('L');
+    expect(cell(2, 0, 6).fill.fgColor.argb).toBe('E3EFFC');
+    expect(cell(2, 0, 6).note).toContain('SL paid leave');
+    // Sunday 2 August: a weekly off.
+    expect(cell(0, 0, 2).value).toBe('WO');
+
+    const totals = book.getWorksheet('Month totals');
+    const totalCol = (label) => totals.getRow(6).values.findIndex((value) => value === label);
+    expect(totals.getRow(6).getCell(totals.columnCount).value).toBe('Corrected days');
+    const [a, , c] = [7, 8, 9].map((i) => totals.getRow(i));
     // A missing punch-out is a full day: nothing is lost.
     expect(a.getCell(totalCol('Final paid days')).value).toBe(31);
     expect(a.getCell(totalCol('Final LOP')).value).toBe(0);
@@ -193,8 +193,10 @@ describe('Downloadable attendance registers', () => {
     expect(c.getCell(totalCol('Paid leave applied')).value).toBe(1);
     expect(c.getCell(totalCol('Final paid days')).value).toBe(30);
     expect(c.getCell(totalCol('Final LOP')).value).toBe(1);
-    expect(sheet.getRow(11).getCell(2).value).toBe('TOTAL');
-    expect(sheet.getRow(11).getCell(totalCol('Final LOP')).value).toBe(1);
+    expect(c.getCell(totalCol('Corrected days')).value).toBe(1);
+    expect(totals.getRow(10).getCell(2).value).toBe('TOTAL');
+    expect(totals.getRow(10).getCell(totalCol('Final LOP')).value).toBe(1);
+    expect(totals.getRow(10).getCell(totalCol('Corrected days')).value).toBe(1);
   });
 
   it('keeps future and non-employed dates clear instead of reporting them as absences', async () => {
@@ -208,11 +210,12 @@ describe('Downloadable attendance registers', () => {
     expect(person.summary.lop_days).toBe(0);
     const book = new ExcelJS.Workbook();
     await book.xlsx.load(await renderAttendanceReport(report, 'xlsx'));
-    const row = book.getWorksheet('Monthly register').getRow(8);
-    expect(row.getCell(4).value).toBe('Not joined');
-    expect(row.getCell(34).value).toBe('Future'); // Day 11, IN/status column.
-    expect(row.getCell(35).value).toBe('');
-    expect(row.getCell(36).value).toBe('');
+    const sheet = book.getWorksheet('Attendance details');
+    // One person: the status row of the first half is row 10; day d is column d + 1.
+    expect(sheet.getRow(10).getCell(2).value).toBe('–'); // 1 August: not joined yet
+    expect(sheet.getRow(10).getCell(12).value).toBeNull(); // 11 August: in the future
+    expect(sheet.getRow(11).getCell(12).value).toBeNull();
+    expect(sheet.getRow(12).getCell(12).value).toBeNull();
   });
 
   it('exports a daily register with overnight times, missing-punch highlights and day-only totals', async () => {
@@ -242,7 +245,7 @@ describe('Downloadable attendance registers', () => {
   it('produces real PDF pages with repeated headers and footers without extra blank pages', async () => {
     for (const [path, query, expectedPages] of [
       ['monthly', { ym: YM, report: 'summary', format: 'pdf' }, 1],
-      ['monthly', { ym: YM, report: 'detailed', format: 'pdf' }, 6], // Five date groups, then all employee month totals.
+      ['monthly', { ym: YM, report: 'detailed', format: 'pdf' }, 1], // A4 portrait: three people's blocks fit one page.
       ['daily', { date: `${YM}-03`, format: 'pdf' }, 1],
     ]) {
       const response = await download(path, query);

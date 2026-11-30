@@ -77,7 +77,7 @@ export function Reports({ ym, period, company }) {
         if (c.key === 'name' && row.employee_id) return <PersonLink id={row.employee_id} name={v} />;
         if (c.money) return <Money value={v} />;
         if (c.mono) return <Mono>{String(v ?? '')}</Mono>;
-        return <span className={c.key === 'reason' ? 'whitespace-normal' : ''}>{String(v ?? '')}</span>;
+        return <span className={c.key === 'reason' || c.key === 'remarks' ? 'block min-w-[220px] whitespace-normal' : ''}>{String(v ?? '')}</span>;
       },
     }));
   }, [rep]);

@@ -110,7 +110,11 @@ describe('Processing the F&F', () => {
     expect(bank.rows.some((row) => row.code === 'T002')).toBe(false);
     expect(bank.notes.join(' ')).toMatch(/1 F&F was paid separately/);
     const register = (await f.agent.get(`${P}/report/register`)).body.data;
-    expect(register.rows.find((row) => row.code === 'T002')).toMatchObject({ payment: 'F&F, paid separately' });
+    const leaver = register.rows.find((row) => row.code === 'T002');
+    expect(leaver.section).toBe('EXIT');
+    expect(leaver.remarks).toMatch(/^Exit: last day .*; F&F paid separately$/);
+    // Exits come after the regular employees.
+    expect(register.rows.at(-1).code).toBe('T002');
 
     expect((await f.agent.post(`${P}/lock`)).status).toBe(200);
     expect((await f.agent.post(`${P}/mark-paid`).set('Idempotency-Key', 'exit-pay-1').send({ payment_ref: 'NEFT-AUG' })).status).toBe(200);

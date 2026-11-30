@@ -53,6 +53,8 @@ const rowKey = (r) => [r.employee_id ?? r.code ?? r.uan ?? r.ip_number ?? r.depa
  * (names, designations, bank details) comes from the latest month the row appears in. Columns
  * are the union of every month's, in the latest month's order, grouped as the register groups them.
  */
+const SECTION_RANK = { ACTIVE: 0, JOINER: 1, EXIT: 2 };
+
 export function combineReports(reports, { withMonths = true } = {}) {
   const latestFirst = [...reports].reverse();
   const columns = [];
@@ -63,7 +65,9 @@ export function combineReports(reports, { withMonths = true } = {}) {
     const order = [...new Set(columns.map((c) => c.group))];
     columns.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
   }
-  const numeric = new Set(columns.filter((c) => c.money || c.days || reports.some((r) => r.rows.some((row) => typeof row[c.key] === 'number'))).map((c) => c.key));
+  // Serial numbers are renumbered, not added up; remarks from every month are kept.
+  const serial = new Set(columns.filter((c) => c.serial).map((c) => c.key));
+  const numeric = new Set(columns.filter((c) => !c.serial && (c.money || c.days || reports.some((r) => r.rows.some((row) => typeof row[c.key] === 'number')))).map((c) => c.key));
   const rows = new Map();
   for (const r of reports) {
     for (const row of r.rows) {
@@ -75,6 +79,8 @@ export function combineReports(reports, { withMonths = true } = {}) {
       }
       for (const [k, v] of Object.entries(row)) {
         if (numeric.has(k)) cur[k] = Math.round(((cur[k] ?? 0) + (typeof v === 'number' ? v : 0)) * 100) / 100;
+        else if (k === 'remarks') cur[k] = [...new Set([...String(cur[k] ?? '').split('; '), ...String(v ?? '').split('; ')].filter(Boolean))].join('; ');
+        else if (k === 'section') cur[k] = SECTION_RANK[v] > SECTION_RANK[cur[k]] ? v : cur[k];
         else if (v !== undefined && v !== null && v !== '') cur[k] = v;
       }
       cur.months += 1;
@@ -82,6 +88,8 @@ export function combineReports(reports, { withMonths = true } = {}) {
   }
   const out = [...rows.values()];
   for (const row of out) for (const k of numeric) if (row[k] === undefined) row[k] = 0;
+  if (out.some((row) => row.section)) out.sort((a, b) => (SECTION_RANK[a.section] ?? 0) - (SECTION_RANK[b.section] ?? 0));
+  for (const k of serial) out.forEach((row, i) => { row[k] = i + 1; });
   if (withMonths && out.some((r) => r.employee_id || r.code)) {
     const at = Math.max(0, columns.findIndex((c) => c.key === 'name')) + 1;
     columns.splice(at, 0, { key: 'months', label: 'Months', ...(columns[at - 1]?.group ? { group: columns[at - 1].group } : {}) });

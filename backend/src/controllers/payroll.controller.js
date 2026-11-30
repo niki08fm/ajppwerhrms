@@ -487,6 +487,13 @@ export const markPaid = asyncHandler(async (req, res) => {
 });
 
 // ─── Reports and payslips (from the snapshot) ───────────────────────────────
+/** The name on top of a downloaded report: the chosen company, or the company record. */
+async function reportCompanyName(company) {
+  const chosen = COMPANIES.find((c) => c.key === company);
+  if (chosen) return chosen.name;
+  return (await prisma.company.findFirst({ select: { name: true } }))?.name ?? 'AJPWER Workforce';
+}
+
 export const listReports = asyncHandler(async (_req, res) => {
   res.json({ data: REPORTS });
 });
@@ -538,7 +545,7 @@ export const getReport = asyncHandler(async (req, res) => {
   if (format === 'xlsx') {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}.xlsx"`);
-    return res.send(await reportXLSX(filtered));
+    return res.send(await reportXLSX({ ...filtered, company_name: await reportCompanyName(company) }));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${fileName}.csv"`);
@@ -574,7 +581,7 @@ export const getPeriodReport = asyncHandler(async (req, res) => {
   if (format === 'xlsx') {
     res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
     res.setHeader('Content-Disposition', `attachment; filename="${fileName}.xlsx"`);
-    return res.send(await reportXLSX(filtered));
+    return res.send(await reportXLSX({ ...filtered, company_name: await reportCompanyName(company) }));
   }
   res.setHeader('Content-Type', 'text/csv; charset=utf-8');
   res.setHeader('Content-Disposition', `attachment; filename="${fileName}.csv"`);

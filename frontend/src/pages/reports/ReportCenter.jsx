@@ -302,7 +302,7 @@ function ReportTable({ rep, q }) {
           if (c.money) return <Money value={v} />;
           if (c.mono) return <Mono>{String(v ?? '')}</Mono>;
           if (c.key.endsWith('_pct') && typeof v === 'number') return <span className="num">{v.toLocaleString('en-IN')}%</span>;
-          return <span className={c.key === 'reason' ? 'whitespace-normal' : ''}>{typeof v === 'number' ? v.toLocaleString('en-IN') : String(v ?? '')}</span>;
+          return <span className={c.key === 'reason' || c.key === 'remarks' ? 'block min-w-[220px] whitespace-normal' : ''}>{typeof v === 'number' ? v.toLocaleString('en-IN') : String(v ?? '')}</span>;
         },
       })),
     [rep],

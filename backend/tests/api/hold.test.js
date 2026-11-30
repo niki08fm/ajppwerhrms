@@ -45,7 +45,8 @@ describe('Holding a salary', () => {
     expect(held.state).toBe('HELD');
     expect(held.amount).toBe(a.net);
     const register = (await f.agent.get(`${P(YM)}/report/register`)).body.data;
-    expect(register.rows.find((r) => r.code === 'T001').payment).toBe('On hold');
+    expect(register.rows.find((r) => r.code === 'T001').remarks).toBe('Salary on hold: Documents pending');
+    expect(register.columns.at(-1)).toMatchObject({ key: 'remarks', label: 'Remarks' });
   });
 
   it('released into the same month while it is run and not locked, it is simply paid there', async () => {
@@ -92,6 +93,12 @@ describe('Holding a salary', () => {
     expect(line.amount).toBe(aug.amount);
     expect((await bank(SEP)).rows.find((r) => r.code === 'T001').amount).toBe(Number(sep.net));
     expect((await bank(SEP)).rows.map((r) => r.code)).not.toContain('T003');
+    const register = (await f.agent.get(`${P(SEP)}/report/register`)).body.data;
+    expect(register.rows.find((r) => r.code === 'T001').remarks).toBe('Previous held salary released (August 2026)');
+    // The bank file numbers its rows and has no payment-type column.
+    const sepBank = await bank(SEP);
+    expect(sepBank.rows.map((r) => r.sno)).toEqual(sepBank.rows.map((_, i) => i + 1));
+    expect(sepBank.columns.map((c) => c.key)).not.toContain('type');
 
     expect((await f.agent.post(`${P(SEP)}/lock`)).status).toBe(200);
     expect((await f.agent.post(`${P(SEP)}/mark-paid`).set('Idempotency-Key', 'hold-sep').send({ payment_ref: 'NEFT-SEP' })).status).toBe(200);
