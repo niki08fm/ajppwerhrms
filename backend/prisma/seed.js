@@ -19,6 +19,7 @@
 import {
   generateSitePassword,
   addDays,
+  BRANCH_ROLE,
   addMonths,
   AJPWER_LEAVE_RULES,
   AJPWER_RATES,
@@ -78,6 +79,8 @@ async function main() {
 
   // ── Access ────────────────────────────────────────────────────────────────
   const role = await prisma.role.upsert({ where: { name: 'HR Admin' }, update: { permissions: [...PERMISSIONS] }, create: { name: 'HR Admin', permissions: [...PERMISSIONS] } });
+  // Branch logins add new employees and see only the ones they added.
+  await prisma.role.upsert({ where: { name: BRANCH_ROLE }, update: { permissions: ['people.create'] }, create: { name: BRANCH_ROLE, permissions: ['people.create'] } });
   await prisma.role.upsert({
     where: { name: 'Accounts (read-only payroll)' },
     update: {},

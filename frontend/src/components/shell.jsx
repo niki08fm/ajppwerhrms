@@ -41,6 +41,7 @@ import {
   Users,
   Workflow,
   X,
+  KeyRound,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { useOnline } from '@/hooks';
@@ -104,6 +105,7 @@ const SETTINGS = [
   { to: '/setup/loan-types', label: 'Loan and advance types', icon: <HandCoins /> },
   { to: '/setup/calendar', label: 'Shifts and holidays', icon: <FileClock /> },
   { to: '/setup/projects', label: 'Projects', icon: <FolderKanban /> },
+  { to: '/setup/branch-logins', label: 'Branch logins', icon: <KeyRound />, permission: 'users.manage' },
 ];
 
 /** The things HR starts most often, from anywhere. */

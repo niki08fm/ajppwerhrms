@@ -29,7 +29,8 @@ const DAY_NAMES_SCHEMA = z.enum(DAY_NAMES);
 
 // ─── Auth ────────────────────────────────────────────────────────────────────
 
-export const loginSchema = z.object({ email: z.string().email(), password: z.string().min(1) }).strict();
+/** HR signs in with an email; a branch login with the user ID HR gave it. */
+export const loginSchema = z.object({ email: z.string().trim().min(3).max(120), password: z.string().min(1) }).strict();
 
 export const siteLoginSchema = z
   .object({

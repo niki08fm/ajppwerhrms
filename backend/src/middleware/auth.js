@@ -16,7 +16,7 @@ async function loadAdmin(userId) {
   if (hit && (hit.pending || Date.now() - hit.at < CACHE_MS)) return hit.p;
   const entry = {pending:true, at:0};
   entry.p = prisma.appUser.findFirst({ where: { id: userId, deleted_at: null }, include: { role: true } }).then(u => {
-    const p = u ? { id: u.id, email: u.email, name: u.name, role: u.role.name, permissions: new Set(u.role.permissions) } : null;
+    const p = u ? { id: u.id, email: u.email, name: u.name, role: u.role.name, permissions: new Set(u.role.permissions), sv: u.session_version ?? 1 } : null;
     if (principalCache.get(userId) === entry) principalCache.set(userId, {at:Date.now(), p});
     return p;
   }).catch(error => {
@@ -40,10 +40,11 @@ export async function attachAdmin(req, res, next) {
     const payload = jwt.verify(token, env.JWT_SECRET);
     if (payload.typ !== 'admin') return next();
     const admin = await loadAdmin(payload.sub);
-    if (admin) {
+    // A password reset or a disabled login ends sessions issued before it.
+    if (admin && (payload.sv ?? 1) === admin.sv) {
       req.admin = admin;
       const ageMs = Date.now() - payload.iat * 1000;
-      if (ageMs > (env.ADMIN_SESSION_HOURS * 3600_000) / 4) issueAdminSession(res, admin.id);
+      if (ageMs > (env.ADMIN_SESSION_HOURS * 3600_000) / 4) issueAdminSession(res, admin.id, admin.sv);
     }
   } catch {
     // expired or tampered: treated as signed out
@@ -77,6 +78,15 @@ export function requirePerm(...perms) {
   return (req, _res, next) => {
     if (!req.admin) return next(new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.', 401));
     for (const p of perms) if (!req.admin.permissions.has(p)) return next(forbidden());
+    next();
+  };
+}
+
+/** Require an admin session holding at least one of the listed permissions. */
+export function requireAnyPerm(...perms) {
+  return (req, _res, next) => {
+    if (!req.admin) return next(new AppError('UNAUTHENTICATED', 'Your session has ended. Sign in again.', 401));
+    if (!perms.some((p) => req.admin.permissions.has(p))) return next(forbidden());
     next();
   };
 }

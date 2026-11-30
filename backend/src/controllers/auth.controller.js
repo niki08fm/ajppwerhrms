@@ -15,9 +15,9 @@ export const login = asyncHandler(async (req, res) => {
   const ok = user ? await verifyPassword(user.password_hash, password) : false;
   await prisma.loginAttempt.create({ data: { key, ip, success: ok } });
   await audit(prisma, { actor: email.toLowerCase(), ip, action: ok ? 'auth.login' : 'auth.login_failed', entity_type: 'app_user', entity_id: user?.id ?? null });
-  if (!user || !ok) throw new AppError('UNAUTHENTICATED', 'That email and password do not match.', 401);
+  if (!user || !ok) throw new AppError('UNAUTHENTICATED', 'That email or user ID and password do not match.', 401);
   await prisma.appUser.update({ where: { id: user.id }, data: { last_login_at: new Date() } });
-  issueAdminSession(res, user.id);
+  issueAdminSession(res, user.id, user.session_version);
   res.json({ data: { id: user.id, email: user.email, name: user.name, role: user.role.name, permissions: user.role.permissions } });
 });
 

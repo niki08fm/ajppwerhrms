@@ -192,7 +192,42 @@ function identityData(i) {
 }
 
 export const createEmployee = asyncHandler(async (req, res) => {
-  const b = createSchema.parse(req.body);
+  const created = await addEmployee(req, createSchema.parse(req.body));
+  res.status(201).json({ data: { id: created.id, code: created.code } });
+});
+
+/**
+ * A branch login adds a new employee with everything at once: personal and job details, bank and
+ * identity, statutory settings and salary. The person starts in onboarding for HR to review; the
+ * branch cannot edit or delete them afterwards.
+ */
+export const branchCreateEmployee = asyncHandler(async (req, res) => {
+  const b = createSchema.parse({ ...req.body, status: 'ONBOARDING' });
+  const created = await addEmployee(req, b);
+  res.status(201).json({ data: { id: created.id, code: created.code } });
+});
+
+/** The employees this login added, read-only and without pay or bank details. */
+export const branchListEmployees = asyncHandler(async (req, res) => {
+  const rows = await prisma.employee.findMany({
+    where: { added_by_id: req.admin.id, deleted_at: null },
+    select: { id: true, code: true, name: true, phone: true, designation: true, joined_on: true, status: true, created_at: true, department: { select: { name: true } } },
+    orderBy: { created_at: 'desc' },
+    take: 1000,
+  });
+  res.json({
+    data: rows.map((e) => ({ id: e.id, code: e.code, name: e.name, phone: e.phone, designation: e.designation, department: e.department?.name ?? null, joined_on: fromDbDate(e.joined_on), status: e.status, added_at: e.created_at })),
+    meta: { total: rows.length, nextCursor: null },
+  });
+});
+
+/** The salary preview for a new person only: a branch login never reads an existing employee's pay. */
+export const branchSalaryPreview = asyncHandler(async (req, res, next) => {
+  if (req.body?.employee_id || req.body?.salary_id) throw new AppError('FORBIDDEN', 'You can preview salary only for a new employee.', 403);
+  return getSalaryPreview(req, res, next);
+});
+
+async function addEmployee(req, b) {
   const group = await prisma.payGroup.findFirst({ where: { id: b.pay_group_id, deleted_at: null } });
   if (!group) throw notFound('Pay group');
   const { monthly_gross, amount: normalizedAmount, preview } = await resolveMonthlyGross(prisma, {
@@ -230,6 +265,7 @@ export const createEmployee = asyncHandler(async (req, res) => {
         joined_on: toDbDate(b.joined_on),
         status: b.status,
         activated_at: b.status === 'ACTIVE' ? new Date() : null,
+        added_by_id: req.admin.id,
         statutory: { create: { pt_state: b.pt_state, tax_regime_code: b.tax_regime_code, pf_enabled: b.pf_enabled ?? true, eps_enabled: b.eps_enabled ?? true, esi_enabled: (b.esi_enabled ?? true) && preview.esi_within_ceiling } },
         identity: { create: identityData(b.identity ?? {}) },
         salaries: {
@@ -246,11 +282,11 @@ export const createEmployee = asyncHandler(async (req, res) => {
       },
     });
     await markTask(tx, e.id, 'PAY', actor);
-    await audit(tx, { actor, ip, action: 'employee.create', entity_type: 'employee', entity_id: e.id, detail: { code, name: b.name, status: b.status } });
+    await audit(tx, { actor, ip, action: 'employee.create', entity_type: 'employee', entity_id: e.id, detail: { code, name: b.name, status: b.status, by_role: req.admin.role } });
     return e;
   });
-  res.status(201).json({ data: { id: created.id, code: created.code } });
-});
+  return created;
+}
 
 // ─── Bulk actions ────────────────────────────────────────────────────────────
 

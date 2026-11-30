@@ -16,6 +16,7 @@ import { auditRouter } from './audit.routes.js';
 import { dashboardRouter } from './dashboard.routes.js';
 import { miscRouter } from './misc.routes.js';
 import { manualAttendanceRouter } from './manual-attendance.routes.js';
+import { branchRouter } from './branch.routes.js';
 
 /** Every API route, mounted under /api/v1 by app.js. */
 export const apiRouter = Router();
@@ -38,5 +39,6 @@ apiRouter.use('/', moneyRouter);
 apiRouter.use('/audit', auditRouter);
 apiRouter.use('/', dashboardRouter);
 apiRouter.use('/', miscRouter);
+apiRouter.use('/', branchRouter);
 
 apiRouter.use((_req, _res, next) => next(new AppError('NOT_FOUND', 'No such endpoint.', 404)));

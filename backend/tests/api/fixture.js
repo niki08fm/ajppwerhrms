@@ -1,5 +1,5 @@
 import request from 'supertest';
-import { AJPWER_LEAVE_TYPES, AJPWER_RATES, dayName, istMidnight, monthDates, PERMISSIONS, SEED_PT_SLABS, SEED_TAX_REGIMES } from '@ajpwer/shared';
+import { AJPWER_LEAVE_TYPES, AJPWER_RATES, BRANCH_ROLE, dayName, istMidnight, monthDates, PERMISSIONS, SEED_PT_SLABS, SEED_TAX_REGIMES } from '@ajpwer/shared';
 import { createApp } from '../../src/app.js';
 import { hashPassword } from '../../src/services/auth.service.js';
 import { encryptPII, maskAadhaar } from '../../src/utils/crypto.js';
@@ -22,6 +22,7 @@ export async function buildFixture(opts = {}) {
   await wipe();
   const role = await prisma.role.create({ data: { name: 'HR Admin', permissions: [...PERMISSIONS] } });
   await prisma.appUser.create({ data: { email: 'hr@test.in', name: 'HR', password_hash: await hashPassword(PASSWORD), role_id: role.id } });
+  await prisma.role.create({ data: { name: BRANCH_ROLE, permissions: ['people.create'] } });
   await prisma.company.create({ data: { name: 'Test Co' } });
   await prisma.statutoryRates.create({ data: { valid_from: toDbDate('2025-04-01'), pf: AJPWER_RATES.pf, esi: AJPWER_RATES.esi, recovery_cap_pct: 40 } });
   await prisma.ptSlab.createMany({

@@ -39,6 +39,8 @@ const Departments = lazy(() => import('./pages/setup/Departments'));
 const Audit = lazy(() => import('./pages/setup/Audit'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const AnalysisCenter = lazy(() => import('./pages/reports/AnalysisCenter'));
+const BranchHome = lazy(() => import('./pages/branch/BranchHome'));
+const BranchLogins = lazy(() => import('./pages/setup/BranchLogins'));
 
 function Loading() {
   return (
@@ -54,6 +56,13 @@ function RequireAuth({ children }) {
   if (loading) return <Loading />;
   if (!me) return <Navigate to={`/login?next=${encodeURIComponent(loc.pathname + loc.search)}`} replace />;
   return <>{children}</>;
+}
+
+/** A branch login sees only its own screen: add employees, and the ones it added. */
+function HrOrBranch() {
+  const { can } = useSession();
+  if (!can('people.read') && can('people.create')) return <BranchHome />;
+  return <AppShell />;
 }
 
 function NotFound() {
@@ -108,7 +117,7 @@ export function App() {
                 <Route
                   element={
                     <RequireAuth>
-                      <AppShell />
+                      <HrOrBranch />
                     </RequireAuth>
                   }
                 >
@@ -144,6 +153,7 @@ export function App() {
                   <Route path="setup/projects" element={<Projects />} />
                   <Route path="setup/departments" element={<Departments />} />
                   <Route path="audit" element={<Audit />} />
+                  <Route path="setup/branch-logins" element={<BranchLogins />} />
                   <Route path="*" element={<NotFound />} />
                 </Route>
               </Routes>

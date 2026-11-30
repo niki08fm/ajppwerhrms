@@ -66,6 +66,10 @@ async function assertUnique(fields, exceptId) {
   if (fields.login !== undefined) {
     const clash = await prisma.site.findFirst({ where: { ...not, login: fields.login }, select: { id: true } });
     if (clash) throw new AppError('CONFLICT', `The login ID "${fields.login}" is already used by another site. Choose a different one.`, 409, 'login');
+    // Site and branch logins share the sign-in box, so their IDs must not overlap.
+    if (await prisma.appUser.findFirst({ where: { email: fields.login }, select: { id: true } })) {
+      throw new AppError('CONFLICT', `The login ID "${fields.login}" is already used by a branch login. Choose a different one.`, 409, 'login');
+    }
   }
   if (fields.code !== undefined) {
     const clash = await prisma.site.findFirst({ where: { ...not, code: fields.code }, select: { id: true } });

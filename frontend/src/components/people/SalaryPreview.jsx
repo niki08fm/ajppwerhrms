@@ -7,11 +7,12 @@ import { ErrorState, Notice, SkeletonBlock } from '@/components/states';
 import { SalaryBreakup } from './SalaryBreakup';
 import { CtcMismatchNotice, exactInr, hasPaise } from './SalaryDisplay';
 
-export function useSalaryPreview(args, enabled = true) {
+/** `path`: a branch login previews through its own endpoint, for new employees only. */
+export function useSalaryPreview(args, enabled = true, path = '/employees/salary-preview') {
   const d = useDebounced(args, 300);
   const query = useQuery({
-    queryKey: ['salary-preview', d],
-    queryFn: () => api.post('/employees/salary-preview', d).then((r) => r.data),
+    queryKey: ['salary-preview', path, d],
+    queryFn: () => api.post(path, d).then((r) => r.data),
     enabled: enabled && d.amount > 0 && !!(d.structure_id || d.employee_id),
   });
   const isInputPending = JSON.stringify(args) !== JSON.stringify(d);
@@ -27,8 +28,8 @@ export function grossChoiceOptions(solution) {
 }
 
 /** As the amount is typed: earnings to gross, company contributions to CTC, deductions to net pay. */
-export function SalaryPreviewPanel({ args, chosen, onChoose, compact }) {
-  const q = useSalaryPreview({ ...args, chosen_gross: chosen });
+export function SalaryPreviewPanel({ args, chosen, onChoose, compact, path }) {
+  const q = useSalaryPreview({ ...args, chosen_gross: chosen }, true, path);
   if (!args.amount) return <p className="text-[14px] text-muted-foreground">Type an amount to see the breakdown.</p>;
   if (q.isError) return <ErrorState error={q.error} compact />;
   // No data yet also covers the moment between typing and the debounced request starting.

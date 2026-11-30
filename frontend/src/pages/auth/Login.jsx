@@ -27,10 +27,22 @@ export default function Login() {
         qc.setQueryData(['me'], r.data);
         nav(sp.get('next') || '/', { replace: true });
       } else {
-        // Match the dedicated site sign-in; attendance actions request location separately.
-        await api.post('/auth/site-login', { login: id.toLowerCase(), password });
-        qc.invalidateQueries({ queryKey: ['site-me'] });
-        nav('/tablet', { replace: true });
+        // A login ID is a site tablet or a branch login (HR keeps the two sets of IDs apart).
+        try {
+          await api.post('/auth/site-login', { login: id.toLowerCase(), password });
+          qc.invalidateQueries({ queryKey: ['site-me'] });
+          nav('/tablet', { replace: true });
+        } catch (siteErr) {
+          let r;
+          try {
+            r = await api.post('/auth/login', { email: id.toLowerCase(), password });
+          } catch (branchErr) {
+            // No such site: the branch login's answer is the one that applies.
+            throw siteErr?.code === 'LOGIN_NOT_FOUND' ? branchErr : siteErr;
+          }
+          qc.setQueryData(['me'], r.data);
+          nav('/', { replace: true });
+        }
       }
     } catch (err) {
       setError(errorMessage(err));
@@ -54,13 +66,13 @@ export default function Login() {
             Manage site attendance, prepare monthly payroll and keep employee records together.
           </p>
         </div>
-        <p className="text-[13px] opacity-70">HR uses a work email. Site staff use their assigned site login ID.</p>
+        <p className="text-[13px] opacity-70">HR uses a work email. Site tablets and branches use the login ID HR gave them.</p>
       </div>
       <div className="flex items-center justify-center p-6">
         <form onSubmit={submit} className="flex w-full max-w-sm flex-col gap-4">
           <div>
             <h1 className="font-display text-2xl font-semibold">Sign in</h1>
-            <p className="mt-1 text-[14px] text-muted-foreground">Use your work email or the login ID assigned to your site.</p>
+            <p className="mt-1 text-[14px] text-muted-foreground">Use your work email, or the login ID HR gave your site or branch.</p>
           </div>
           {error && <Notice tone="destructive">{error}</Notice>}
           <Field label="Email or site login ID" hint={who && !who.includes('@') ? 'Location is requested when recording site attendance.' : undefined}>

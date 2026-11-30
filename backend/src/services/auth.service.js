@@ -33,8 +33,9 @@ function cookieOpts(hours) {
   };
 }
 
-export function issueAdminSession(res, userId) {
-  const token = jwt.sign({ sub: userId, typ: 'admin' }, env.JWT_SECRET, { expiresIn: `${env.ADMIN_SESSION_HOURS}h` });
+/** `sv` is the user's session version: a password reset or disabling the login bumps it, ending old sessions. */
+export function issueAdminSession(res, userId, sv = 1) {
+  const token = jwt.sign({ sub: userId, typ: 'admin', sv }, env.JWT_SECRET, { expiresIn: `${env.ADMIN_SESSION_HOURS}h` });
   res.cookie(ADMIN_COOKIE, token, cookieOpts(env.ADMIN_SESSION_HOURS));
 }
 

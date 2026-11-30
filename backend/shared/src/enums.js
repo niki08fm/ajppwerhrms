@@ -311,4 +311,11 @@ export const PERMISSIONS = [
   'sites.manage',
   'audit.read',
   'reports.export',
+  /** Add new employees (with bank, statutory and salary) and see only the ones you added. The Branch role holds just this. */
+  'people.create',
+  /** Create, reset and disable branch logins. */
+  'users.manage',
 ];
+
+/** The role a branch login gets: it adds new employees and sees only those it added. */
+export const BRANCH_ROLE = 'Branch';
