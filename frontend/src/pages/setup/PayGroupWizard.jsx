@@ -169,7 +169,7 @@ export default function PayGroupWizard() {
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[13px] text-muted-foreground">Whether the weekly off is paid is a policy, chosen in the next step.</p>
+                <p className="mt-1 text-[13px] text-muted-foreground">Weekly offs and holidays are paid days. Hours worked on one are overtime, paid by the overtime policy.</p>
               </div>
               <Field label="Shift">
                 {(i) => (

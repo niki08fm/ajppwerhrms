@@ -111,17 +111,17 @@ describe('Attendance corrections', () => {
     expect((await f.agent.patch(`/api/v1/pay-groups/${f.payGroupId}`).send({ policy_ids: ids })).status).toBe(200);
   });
 
-  it('a marked day takes overtime directly; on an off day the mark says it was worked', async () => {
+  it('a marked day takes overtime directly; on an off day the hours worked are overtime', async () => {
     const full = await correct({ mode: 'MARK', status: 'PRESENT', ot_min: 120, reason_text: 'Worked late on the substation' });
     expect(full.status).toBe(201);
     expect(full.body.data).toMatchObject({ status: 'PRESENT', day_value: 1, worked_min: 495, ot_min: 120 });
     expect((await correct({ mode: 'MARK', status: 'HALF_DAY', ot_min: 30, reason_text: 'Half day with overtime' })).status).toBe(422);
     expect((await f.agent.delete(`/api/v1/attendance/overrides/${full.body.data.id}`)).status).toBe(200);
 
-    // A Sunday, the weekly off, paid by its policy.
-    const sunday = await correct({ mode: 'MARK', status: 'PRESENT', reason_text: 'Called in on Sunday' }, `${YM}-02`);
+    // A Sunday, the weekly off: a paid day, and every hour worked on it is overtime.
+    const sunday = await correct({ mode: 'MARK', status: 'PRESENT', ot_min: 60, reason_text: 'Called in on Sunday' }, `${YM}-02`);
     expect(sunday.status).toBe(201);
-    expect(sunday.body.data).toMatchObject({ status: 'OFF_WORKED', day_value: 1, worked_min: 495, ot_min: 0 });
+    expect(sunday.body.data).toMatchObject({ status: 'OFF_WORKED', day_value: 1, worked_min: 495, ot_min: 495 + 60 });
     expect((await f.agent.delete(`/api/v1/attendance/overrides/${sunday.body.data.id}`)).status).toBe(200);
   });
 

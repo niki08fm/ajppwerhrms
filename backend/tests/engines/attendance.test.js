@@ -145,71 +145,63 @@ describe('§20.18 Policy versioning', () => {
   });
 });
 
-describe('§20.19 Sandwich rule', () => {
+describe('§20.19 Holidays and weekly offs are always paid', () => {
   // Saturday 12 and Monday 14 September 2026, Sunday 13 off.
-  it('absent Saturday and Monday with Sunday off: three days LOP under a sandwich policy', () => {
+  it('absent Saturday and Monday with Sunday off: two days LOP; there is no sandwich rule, even with an old sandwich policy attached', () => {
     const m = runEmployeeMonth(september({ policies: [ATTENDANCE, WEEKOFF_SANDWICH, HOLIDAY_PAID] }, ['2026-09-12', '2026-09-14']));
-    expect(m.totals.lop_days).toBe(3);
-    expect(m.totals.sandwiched).toEqual(['2026-09-13']);
-  });
-  it('two days without it', () => {
-    const m = runEmployeeMonth(september({}, ['2026-09-12', '2026-09-14']));
     expect(m.totals.lop_days).toBe(2);
-  });
-  it('approved leave on either side does not trigger it', () => {
-    const m = runEmployeeMonth(september({ policies: [ATTENDANCE, WEEKOFF_SANDWICH, HOLIDAY_PAID], leave: { '2026-09-12': { leave_type: 'CL', paid: true } } }, ['2026-09-12', '2026-09-14']));
     expect(m.totals.sandwiched).toEqual([]);
+  });
+  it('weekly offs are paid with no weekly-off policy at all', () => {
+    const m = runEmployeeMonth(september({ policies: [ATTENDANCE] }));
+    expect(m.totals.paid_days).toBe(30);
+    expect(m.totals.lop_days).toBe(0);
+  });
+  it("HR's correction of an off day still wins", () => {
+    const m = runEmployeeMonth(september({ overrides: { '2026-09-13': { status: 'WEEKLY_OFF', day_value: 0, worked_min: 0, ot_min: 0, late_min: 0 } } }));
     expect(m.totals.lop_days).toBe(1);
-  });
-  it('an override on the off day wins over the sandwich rule', () => {
-    const m = runEmployeeMonth(
-      september(
-        {
-          policies: [ATTENDANCE, WEEKOFF_SANDWICH, HOLIDAY_PAID],
-          overrides: { '2026-09-13': { status: 'WEEKLY_OFF', day_value: 1, worked_min: 0, ot_min: 0, late_min: 0 } },
-        },
-        ['2026-09-12', '2026-09-14'],
-      ),
-    );
-    expect(m.totals.sandwiched).toEqual([]);
-    expect(m.totals.lop_days).toBe(2);
   });
 });
 
-describe('§20.20 Off-day work', () => {
-  it('working a holiday adds one extra line paying the difference up to the rate; the day is untouched', () => {
-    const input = september({
-      holidays: ['2026-09-17'],
-      policies: [ATTENDANCE, OVERTIME, WEEKOFF_PAID, HOLIDAY_PAID, HOLIDAY_WORK],
-    });
+describe('§20.20 Work on a holiday or weekly off is overtime', () => {
+  it('every hour worked on a holiday is overtime, paid at the overtime policy; the day stays a paid day', () => {
+    const input = september({ holidays: ['2026-09-17'], policies: [ATTENDANCE, OVERTIME, HOLIDAY_WORK] });
     input.punches['2026-09-17'] = [punch('2026-09-17', '08:00', 'IN'), punch('2026-09-17', '19:00', 'OUT')];
     const m = runEmployeeMonth(input);
     const d = m.days.find((x) => x.date === '2026-09-17');
     expect(d.status).toBe('HOLIDAY_WORKED');
     expect(d.day_value).toBe(1);
-    expect(d.ot_min).toBe(0); // 11 hours on a holiday is never overtime as well
-    expect(m.offday_work).toHaveLength(1);
+    expect(d.ot_min).toBe(11 * 60); // all 11 hours
+    expect(m.offday_work).toEqual([]); // no separate off-day pay, even with an old off-day policy attached
     expect(m.totals.paid_days).toBe(30);
+    const notWorked = september({ holidays: ['2026-09-17'], policies: [ATTENDANCE, OVERTIME, HOLIDAY_WORK] });
+    delete notWorked.punches['2026-09-17'];
+    const without = runEmployeeMonth(notWorked);
+    expect(m.totals.ot_min).toBe(without.totals.ot_min + 11 * 60);
+    expect(m.totals.offday_ot_min).toBe(11 * 60);
 
     const p = assemblePayslip(payslipInput({ attendance: m.totals, offday_work: m.offday_work, overtime_rules: OVERTIME.rules }));
-    const lines = p.lines.filter((l) => l.kind === 'OFFDAY');
-    expect(lines).toHaveLength(1);
-    expect(lines[0].name).toMatch(/17 September 2026/);
-    expect(lines[0].name).toMatch(/200% — normal day plus one extra day/);
-    // At 2× the person ends up with two days' pay in total: one inside salary, one extra.
-    expect(lines[0].amount).toBe(Math.round(R(24000) / 26));
-    // The holiday's 11 hours add nothing to overtime: OT is the same as a month without the holiday worked.
-    const withoutHoliday = september({ holidays: ['2026-09-17'], policies: [ATTENDANCE, OVERTIME, WEEKOFF_PAID, HOLIDAY_PAID, HOLIDAY_WORK] });
-    expect(m.totals.ot_min).toBe(runEmployeeMonth(withoutHoliday).totals.ot_min);
+    expect(p.lines.filter((l) => l.kind === 'OFFDAY')).toEqual([]);
+    expect(p.lines.find((l) => l.kind === 'OT').name).toMatch(/at 2×/);
   });
 
-  it('an unpaid off day worked pays the full rate instead', () => {
-    const input = september({ policies: [ATTENDANCE, HOLIDAY_PAID, HOLIDAY_WORK] }); // no weekly-off pay policy → Sundays unpaid
-    input.punches['2026-09-06'] = fullDay('2026-09-06');
+  it("a weekly off worked follows the overtime policy's minimum, rounding and daily cap", () => {
+    const capped = policy('OVERTIME', { ...OVERTIME.rules, daily_cap_min: 4 * 60 });
+    const input = september({ policies: [ATTENDANCE, capped] });
+    input.punches['2026-09-06'] = [punch('2026-09-06', '09:00', 'IN'), punch('2026-09-06', '15:20', 'OUT')]; // 6h 20m
+    input.punches['2026-09-13'] = [punch('2026-09-13', '09:00', 'IN'), punch('2026-09-13', '09:20', 'OUT')]; // 20 min: under the 30-minute minimum
     const m = runEmployeeMonth(input);
-    expect(m.offday_work[0].day_paid).toBe(false);
-    const p = assemblePayslip(payslipInput({ attendance: m.totals, offday_work: m.offday_work }));
-    expect(p.lines.find((l) => l.kind === 'OFFDAY').amount).toBe(Math.round((R(24000) * 2) / 26));
+    const sixth = m.days.find((x) => x.date === '2026-09-06');
+    expect(sixth).toMatchObject({ status: 'OFF_WORKED', day_value: 1, ot_min: 4 * 60, ot_capped_min: 2 * 60 }); // 6h rounded to 30 min, capped at 4h
+    expect(m.days.find((x) => x.date === '2026-09-13')).toMatchObject({ status: 'OFF_WORKED', ot_min: 0 });
+  });
+
+  it('a missing punch-out on an off day counts no overtime', () => {
+    const input = september({ policies: [ATTENDANCE, OVERTIME] });
+    input.punches['2026-09-06'] = [punch('2026-09-06', '09:00', 'IN')];
+    const d = runEmployeeMonth(input).days.find((x) => x.date === '2026-09-06');
+    expect(d).toMatchObject({ status: 'OFF_WORKED', day_value: 1, ot_min: 0 });
+    expect(d.flags).toContain('MISSING_PUNCH_OFF_DAY');
   });
 });
 

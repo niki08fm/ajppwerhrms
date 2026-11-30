@@ -161,7 +161,10 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
   );
   const params = useDebounced(currentParams, 250);
   const paramsCurrent = JSON.stringify(currentParams) === JSON.stringify(params);
+  // Overtime typed instead of an out time needs a shift end, so only on a working day.
   const canOt = !!c?.ot && c.kind === 'WORKING';
+  // Extra overtime on a marked full day: any day, since off-day hours are overtime too.
+  const canMarkOt = !!c?.ot;
   const preview = useQuery({
     queryKey: ['correction-preview', employeeId, date, params],
     queryFn: () => api.post('/attendance/overrides/preview', { employee_id: employeeId, work_date: date, ...params }).then((r) => r.data),
@@ -217,7 +220,7 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
               employee_id: employeeId,
               work_date: date,
               status: mark.status,
-              ot_min: mark.status === 'PRESENT' && canOt ? Math.round(Number(mark.ot || 0) * 60) : 0,
+              ot_min: mark.status === 'PRESENT' && canMarkOt ? Math.round(Number(mark.ot || 0) * 60) : 0,
               reason_text: reason,
             },
       );
@@ -427,8 +430,8 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
                     onChange={(status) => editMark({ status })}
                     options={markOptions}
                   />
-                  {canOt && mark.status === 'PRESENT' && (
-                    <Field label="Overtime (hours)" className="max-w-44">
+                  {canMarkOt && mark.status === 'PRESENT' && (
+                    <Field label={off ? 'Extra overtime (hours)' : 'Overtime (hours)'} hint={off ? 'The day’s hours are overtime already' : undefined} className="max-w-52">
                       {(id) => (
                         <Input id={id} type="number" min={0} step={c.ot.rounding_min / 60} value={mark.ot} onChange={(e) => editMark({ ot: e.target.value })} />
                       )}
@@ -470,7 +473,7 @@ function DayDetailsEditor({ employeeId, date, monthlyDay, readOnly = false, enab
                   </div>
                   {!canOt && (
                     <p className="text-[12px] text-muted-foreground">
-                      {off ? 'Off-day hours follow the off-day pay policy.' : 'No overtime policy applies to this employee.'}
+                      {off ? 'Every hour worked on a holiday or weekly off is overtime, at the overtime policy’s rate.' : 'No overtime policy applies to this employee.'}
                     </p>
                   )}
                 </>

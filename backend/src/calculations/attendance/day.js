@@ -75,6 +75,18 @@ function workedAfter(pairs, workDate, fromMin, travelMin) {
 }
 
 /**
+ * Overtime minutes from raw minutes: the policy's minimum (`after_min`) and rounding, then its
+ * daily cap. Minutes above the cap are not counted and are returned for HR to see.
+ */
+export function countOvertime(raw, ot) {
+  const step = Math.max(1, ot?.rounding_min ?? 1);
+  const counted = ot ? (raw < (ot.after_min ?? 0) ? 0 : Math.floor(raw / step) * step) : raw;
+  const dailyCap = ot?.daily_cap_min ?? null;
+  const ot_min = dailyCap !== null ? Math.min(counted, dailyCap) : counted;
+  return { ot_min, ot_capped_min: counted - ot_min };
+}
+
+/**
  * Steps 1–4 for one employee-day. Pure: no I/O, no clock.
  * `travel_min` is time spent moving between sites on the tablet's "Change site"
  * (counted only on arrival at the named site the same day, or as HR set it). It is
@@ -134,8 +146,17 @@ export function computeDay(input) {
   // Step 2 — classify. The first check that applies wins.
   if (date < input.joined_on) return { ...base, status: 'NOT_JOINED', day_value: 0 };
   if (input.last_day && date > input.last_day) return { ...base, status: 'EXITED', day_value: 0 };
-  if (input.is_holiday) return { ...base, status: hasPunches ? 'HOLIDAY_WORKED' : 'HOLIDAY', day_value: 1, provisional: true };
-  if (input.is_weekly_off) return { ...base, status: hasPunches ? 'OFF_WORKED' : 'WEEKLY_OFF', day_value: 1, provisional: true };
+  // Holidays and weekly offs are paid days. Time worked on one is all overtime, counted with the
+  // overtime policy's minimum, rounding and daily cap like any other overtime.
+  if (input.is_holiday || input.is_weekly_off) {
+    const status = input.is_holiday ? (hasPunches ? 'HOLIDAY_WORKED' : 'HOLIDAY') : hasPunches ? 'OFF_WORKED' : 'WEEKLY_OFF';
+    if (!hasPunches) return { ...base, status, day_value: 1 };
+    const missingOff = pr.pairs.some((p) => !p.out) || pr.orphan_outs.length > 0;
+    if (missingOff) return { ...base, status, day_value: 1, flags: [...flags, 'MISSING_PUNCH_OFF_DAY'] };
+    const { ot_min, ot_capped_min } = countOvertime(worked_min, policies.overtime);
+    if (ot_capped_min > 0) flags.push('OT_DAILY_CAP');
+    return { ...base, status, day_value: 1, ot_min, ...(ot_capped_min > 0 ? { ot_capped_min } : {}) };
+  }
   if (input.leave && (input.leave.portion ?? 1) >= 1) {
     // Paid until the month checks the balance.
     const paid = input.leave.paid ? 1 : 0;
@@ -164,13 +185,8 @@ export function computeDay(input) {
 
   // Step 4 — overtime: time worked after it starts. The overtime policy's minimum and rounding
   // still apply when there is one; its rate and cap are for payroll.
-  const ot = policies.overtime;
   const raw = missing ? 0 : workedAfter(pr.pairs, date, due_out_min, travel_min);
-  const counted = ot ? (raw < (ot.after_min ?? 0) ? 0 : Math.floor(raw / Math.max(1, ot.rounding_min ?? 1)) * Math.max(1, ot.rounding_min ?? 1)) : raw;
-  // The policy's daily cap: minutes above it that day are not counted, and shown to HR.
-  const dailyCap = ot?.daily_cap_min ?? null;
-  const ot_min = dailyCap !== null ? Math.min(counted, dailyCap) : counted;
-  const ot_capped_min = counted - ot_min;
+  const { ot_min, ot_capped_min } = countOvertime(raw, policies.overtime);
   if (ot_capped_min > 0) flags.push('OT_DAILY_CAP');
 
   const withTime = { ...base, standard_min: required, late_min, early_min, due_out_min, ot_min, ...(ot_capped_min > 0 ? { ot_capped_min } : {}) };

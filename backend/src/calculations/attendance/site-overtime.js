@@ -23,11 +23,16 @@ export function siteOvertimeMinutes(day, input) {
   return allocated;
 }
 
-/** Closed intervals in time order with their minutes after the day's OT start. */
+/**
+ * Closed intervals in time order with their minutes after the day's OT start. On a holiday or
+ * weekly off every minute worked is overtime, so it starts at the punch-in.
+ */
 export function qualifyingIntervals(day, input) {
   const midnight = istMidnight(input.date).getTime();
   const minute = (at) => Math.floor((at - midnight) / 60_000);
+  const offDay = day.shift_kind === 'HOLIDAY' || day.shift_kind === 'WEEKLY_OFF';
+  const otStart = offDay ? -Infinity : day.due_out_min ?? Infinity;
   return day.pairs.filter((p) => p.out)
     .sort((a, b) => a.in.at - b.in.at || a.in.id.localeCompare(b.in.id))
-    .map((p) => ({ pair: p, site_id: p.site_id, minutes: Math.max(0, minute(p.out.at) - Math.max(minute(p.in.at), day.due_out_min ?? Infinity)) }));
+    .map((p) => ({ pair: p, site_id: p.site_id, minutes: Math.max(0, minute(p.out.at) - Math.max(minute(p.in.at), otStart)) }));
 }

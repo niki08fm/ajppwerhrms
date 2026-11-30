@@ -25,10 +25,10 @@ describe('monthly register rows', () => {
     expect(r.totals).toMatchObject({ days: 6, paid: 4.5, lop: 1.5, present: 1, half_day: 1, absent: 1, missing_punch: 1, late_days: 1, corrected: 1 });
   });
 
-  it('keeps off-day hours out of overtime, as payroll does', () => {
+  it('counts hours worked on a weekly off as overtime, as payroll does', () => {
     const [r] = monthRows([E], months(days), '2026-09', '2026-09-07');
-    expect(r.totals.ot_min).toBe(30);
-    expect(r.days[5].ot_min).toBe(0);
+    expect(r.totals.ot_min).toBe(150);
+    expect(r.days[5].ot_min).toBe(120);
   });
 
   it('counts the whole month once it is over', () => {

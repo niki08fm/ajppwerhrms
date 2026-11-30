@@ -9,12 +9,13 @@ const day = (date, ot_min, status = 'PRESENT') => ({ date, ot_min, status });
 
 describe('Overtime paid under the version in force each day', () => {
   it('groups days by version and leaves a single-version month to the month-end policy', () => {
-    const days = [day('2026-09-02', 120), day('2026-09-10', 180), day('2026-09-20', 240), day('2026-09-21', 60, 'WEEKLY_OFF')];
-    const groups = overtimeByVersion([v1, v2], days, 540);
-    expect(groups.map((g) => [g.id, g.ot_min, g.from, g.to])).toEqual([[v1.id, 300, '2026-09-02', '2026-09-10'], [v2.id, 240, '2026-09-20', '2026-09-20']]);
+    // Hours on a weekly off are overtime too, under the version in force that day.
+    const days = [day('2026-09-02', 120), day('2026-09-10', 180), day('2026-09-20', 240), day('2026-09-21', 60, 'OFF_WORKED')];
+    const groups = overtimeByVersion([v1, v2], days, 600);
+    expect(groups.map((g) => [g.id, g.ot_min, g.from, g.to])).toEqual([[v1.id, 300, '2026-09-02', '2026-09-10'], [v2.id, 300, '2026-09-20', '2026-09-21']]);
     expect(overtimeByVersion([v1, v2], [day('2026-09-20', 240)], 240)).toBeNull();
     // HR corrections changed the total: keep the month-level figure.
-    expect(overtimeByVersion([v1, v2], days, 600)).toBeNull();
+    expect(overtimeByVersion([v1, v2], days, 660)).toBeNull();
   });
 
   it('pays each part at its own multiplier, with one monthly cap across both', () => {

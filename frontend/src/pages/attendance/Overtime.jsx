@@ -26,16 +26,9 @@ export default function Overtime() {
     { id: 'amt', header: 'Overtime pay', align: 'right', cell: (r) => <Money value={r.amount} /> },
     {
       id: 'off',
-      header: 'Off-day work',
+      header: 'Of which on holidays / week offs',
       align: 'right',
-      cell: (r) =>
-        r.offday_days ? (
-          <>
-            {r.offday_days} d · <Money value={r.offday_amount} />
-          </>
-        ) : (
-          '—'
-        ),
+      cell: (r) => (r.offday_ot_min ? mins(r.offday_ot_min) : '—'),
     },
     {
       id: 'cap',
@@ -52,7 +45,7 @@ export default function Overtime() {
     <div className="flex flex-col gap-4">
       <PageHeader
         title="Overtime"
-        description="Who earned what, and why. Hours on holidays and weekly offs are paid by the off-day work policy, never as overtime too."
+        description="Who earned what, and why. Every hour worked on a holiday or weekly off is overtime, paid at the pay group's overtime rate."
         meta={
           <Select className="w-44" value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Month">
             {[0, -1, -2, -3, -4, -5].map((k) => {

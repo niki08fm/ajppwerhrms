@@ -1,5 +1,5 @@
 import { esiContributionPeriod, financialYearStart, firstOfMonth, lastOfMonth, maxDate, minDate, addMonths, ymOf } from '@ajpwer/shared';
-import { assemblePayslip, calendarDivisor, esiEligibility, expandStructure, isBasic, isHra, isOffStatus, pickPolicy, usesCtc, workingDaysInMonth } from '../calculations/index.js';
+import { assemblePayslip, calendarDivisor, esiEligibility, expandStructure, isBasic, isHra, pickPolicy, usesCtc, workingDaysInMonth } from '../calculations/index.js';
 import { fromDbDate, n, toDbDate } from '../utils/dbDates.js';
 import { AppError } from '../utils/errors.js';
 import { ratesOn, salaryOn, structureComponents } from './rules.service.js';
@@ -99,7 +99,7 @@ export function overtimeByVersion(policies, days, total) {
   if (!days?.length || !total) return null;
   const groups = [];
   for (const d of days) {
-    if (isOffStatus(d.status) || !(d.ot_min > 0)) continue;
+    if (!(d.ot_min > 0)) continue;
     const p = pickPolicy(policies, 'OVERTIME', d.date);
     const last = groups.at(-1);
     if (last && last.id === (p?.id ?? null)) {

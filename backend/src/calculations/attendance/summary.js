@@ -70,7 +70,8 @@ export function attendanceSummary(days, { today } = {}) {
     unpaid_leave_days: sum(scheduled, (d) => d.applied ? Math.max(0, Math.min(nonnegative(d.applied.portion ?? 1), 1 - workValue(d)) - nonnegative(d.leave_days)) : 0),
     paid_days: paid,
     lop_days: round2(Math.max(0, actual.length - paid)),
-    ot_min: sum(actual, (d) => OFF.has(d.status) ? 0 : d.ot_min),
+    // Hours worked on holidays and weekly offs are overtime too.
+    ot_min: sum(actual, (d) => d.ot_min ?? 0),
     worked_min: sum(actual, (d) => d.worked_min),
     late_minutes: minutes,
     shift_shortfall_min: minutes,

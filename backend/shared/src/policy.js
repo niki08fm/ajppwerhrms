@@ -66,7 +66,8 @@ const otBandSchema = z
   .object({
     /** Inclusive upper limit of monthly gross in paise; null on the last band. */
     upto_gross: z.number().int().min(100).nullable(),
-    multiplier: z.number().min(1).max(5),
+    /** Any rate from 0.1×, e.g. 0.5 or 0.8, up to 5×. */
+    multiplier: z.number().min(0.1).max(5),
   })
   .strict();
 
@@ -114,7 +115,8 @@ export const attendanceRulesSchema = z
 
 export const overtimeRulesSchema = z
   .object({
-    multiplier: z.number().min(1).max(5),
+    /** Any rate from 0.1×, e.g. 0.5 or 0.8, up to 5×. */
+    multiplier: z.number().min(0.1).max(5),
     base: z.enum(OT_POLICY_BASES),
     components: z.array(z.enum(OT_COMPONENTS)).max(OT_COMPONENTS.length).optional(),
     /** null = use the pay group's calendar divisor */

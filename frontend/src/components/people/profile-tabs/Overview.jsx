@@ -174,10 +174,9 @@ export function PayGroupRulesCard({ e }) {
         <details className="mt-3">
           <summary className="cursor-pointer py-1 text-sm font-medium text-primary">Overtime, leave and other policies</summary>
         {ruleLine('OVERTIME', 'Overtime')}
-        {ruleLine('HOLIDAY_WORK', 'Holiday / week-off work')}
+        <Line label="Holiday / week-off work">Paid day; every hour worked is overtime at the overtime policy's rate</Line>
         {ruleLine('LEAVE', 'Leave')}
         {ruleLine('GRATUITY', 'Gratuity')}
-        {r.policies.filter((p) => !['ATTENDANCE', 'OVERTIME', 'HOLIDAY_WORK', 'LEAVE', 'GRATUITY'].includes(p.kind)).map((p) => ruleLine(p.kind))}
         </details>
         <Link to="/setup/pay-groups" className="mt-2 inline-block text-[13px] text-primary hover:underline">
           Open {r.pay_group.name} pay group →

@@ -8,7 +8,6 @@ import { attendanceSummary, hasMissingPunch } from './attendance-summary.service
  * only the days up to today (all of them, for a past month).
  */
 const OUT = ['NOT_JOINED', 'EXITED'];
-const OFF = ['WEEKLY_OFF', 'HOLIDAY', 'OFF_WORKED', 'HOLIDAY_WORKED'];
 const WORKING = ['PRESENT', 'HALF_DAY', 'SHORT', 'MISSING_PUNCH'];
 const round2 = (x) => Math.round(x * 100) / 100;
 
@@ -33,7 +32,7 @@ export function monthRows(employees, months, ym, today) {
               overridden: !!d.overridden,
               late_min: d.late_min ?? 0,
               early_min: d.early_min ?? 0,
-              ot_min: OFF.includes(d.status) ? 0 : (d.ot_min ?? 0),
+              ot_min: d.ot_min ?? 0,
               leave_type: d.leave_type ?? null,
               first_punch_min: d.first_punch_min ?? null,
               last_punch_min: d.last_punch_min ?? null,
@@ -62,7 +61,7 @@ export function monthRows(employees, months, ym, today) {
         missing_punch: count('MISSING_PUNCH'),
         leave: count('ON_LEAVE'),
         late_days: sofar.filter((d) => d.late_min > 0 && WORKING.includes(d.status)).length,
-        ot_min: sofar.reduce((a, d) => a + (OFF.includes(d.status) ? 0 : (d.ot_min ?? 0)), 0),
+        ot_min: sofar.reduce((a, d) => a + (d.ot_min ?? 0), 0),
         corrected: sofar.filter((d) => d.overridden).length,
         ...summary,
       },

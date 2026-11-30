@@ -111,8 +111,8 @@ function GrossBands({ rules, set }) {
                         <Input
                           aria-label={`Band ${i + 1} multiplier`}
                           type="number"
-                          step="0.25"
-                          min={1}
+                          step="0.01"
+                          min={0.1}
                           max={5}
                           className="w-24 num"
                           value={b.multiplier}
@@ -182,7 +182,7 @@ export function PolicyForm({ kind, rules, onChange }) {
           {banded ? (
             <Field label="Multiplier" hint="Set by the salary bands below">{(id) => <Input id={id} value="By salary band" disabled />}</Field>
           ) : (
-            <Field label="Multiplier" hint="Same for everyone. Add salary bands to vary it.">{(id) => <Input id={id} type="number" step="0.25" min={1} value={rules.multiplier} onChange={(e) => set({ multiplier: num(e.target.value) })} />}</Field>
+            <Field label="Multiplier" hint="Any rate, e.g. 0.5, 0.8, 1 or 2. Same for everyone; add salary bands to vary it.">{(id) => <Input id={id} type="number" step="0.01" min={0.1} max={5} value={rules.multiplier} onChange={(e) => set({ multiplier: num(e.target.value) })} />}</Field>
           )}
           <Field label="Worked out on">
             {(id) => (
@@ -356,7 +356,7 @@ export function WorkedExample({ kind, rules, s }) {
         On a {formatINR(s.gross)} worker, {describeOvertimeBase(rules)} is {formatINR(base)}, so an hour is {formatINR(base)} ÷ ({div} × {rules.hours_per_day}) ={' '}
         <strong>{r2(hourly)}</strong>; ten hours of overtime at {mult}×{rules.gross_bands?.length ? ' (the band for this gross)' : ''} pays <strong>{formatINR(Math.round(ten))}</strong>.
         {rules.gross_bands?.length ? ` Multipliers by gross: ${describeOvertimeRate(rules)}.` : ''}
-        {' It starts at the shift end, or for a late arrival once the shift less 15 minutes is done (built in).'}
+        {' It starts at the shift end, or for a late arrival once the shift less 15 minutes is done (built in). On a holiday or weekly off, every hour worked is overtime at this rate.'}
         {rules.after_min > 0 && ` Extra time under ${rules.after_min} minutes earns nothing; above it, time is rounded down to ${rules.rounding_min}-minute steps.`}
         {rules.daily_cap_min != null ? ` At most ${formatMinutes(rules.daily_cap_min)} counts in one day; HR sees any time above it.` : ''}
         {rules.monthly_cap_min != null ? ` Anything above ${formatMinutes(rules.monthly_cap_min)} a month is unpaid and reported on the payslip.` : ''}

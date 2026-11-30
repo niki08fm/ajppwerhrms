@@ -3,7 +3,6 @@ import { leaveMonth } from '../leave/index.js';
 import { attendanceSummary, requiredShiftMinutes, shiftShortfall } from './summary.js';
 
 const OFF_STATUSES = ['HOLIDAY', 'WEEKLY_OFF', 'HOLIDAY_WORKED', 'OFF_WORKED'];
-const SANDWICH_TRIGGERS = ['ABSENT', 'SHORT'];
 const WORKING_STATUSES = ['PRESENT', 'HALF_DAY', 'SHORT', 'MISSING_PUNCH'];
 
 export const isOffStatus = (s) => OFF_STATUSES.includes(s);
@@ -48,62 +47,15 @@ export function computeMonth(input) {
   // Before the off days, so an absence paid as leave does not trigger the sandwich rule.
   const leave = input.leave ? leaveMonth(days, input.leave) : null;
 
+  // 5b — off days. Holidays and weekly offs are always paid days: there is no weekly-off or
+  // holiday policy and no sandwich rule. Hours worked on one are overtime (counted per day),
+  // paid by the pay group's overtime policy. HR's correction of a day still wins.
   const sandwiched = [];
   const offday_work = [];
-
-  const neighbour = (i, step) => {
-    for (let j = i + step; j >= 0 && j < days.length; j += step) {
-      if (!isOffStatus(days[j].status)) return days[j].status;
-    }
-    const outside = step === -1 ? input.before : input.after;
-    if (outside) for (const s of outside) if (!isOffStatus(s)) return s;
-    return null;
-  };
-
-  // 5b — off days.
-  for (let i = 0; i < days.length; i++) {
-    const d = days[i];
+  for (const d of days) {
     if (!isOffStatus(d.status)) continue;
-    const pol = input.policiesByDate[d.date];
-    const isHoliday = d.status === 'HOLIDAY' || d.status === 'HOLIDAY_WORKED';
-    const worked = d.status === 'HOLIDAY_WORKED' || d.status === 'OFF_WORKED';
-
-    if (!d.overridden) {
-      const pay = isHoliday ? pol?.holiday_pay : pol?.weekoff_pay;
-      if (!pay || !pay.paid) {
-        d.day_value = 0;
-      } else if (pay.sandwich && !worked) {
-        const prev = neighbour(i, -1);
-        const next = neighbour(i, 1);
-        if (prev && next && SANDWICH_TRIGGERS.includes(prev) && SANDWICH_TRIGGERS.includes(next)) {
-          d.day_value = 0;
-          d.flags = [...d.flags, 'SANDWICHED'];
-          sandwiched.push(d.date);
-        } else {
-          d.day_value = 1;
-        }
-      } else {
-        d.day_value = 1;
-      }
-    }
+    if (!d.overridden) d.day_value = 1;
     d.provisional = false;
-
-    if (worked) {
-      const hw = pol?.holiday_work;
-      const rule = hw ? (isHoliday ? hw.holiday : hw.weekly_off) : null;
-      if (rule && rule.mode === 'PAY' && d.worked_min >= rule.min_minutes) {
-        offday_work.push({
-          date: d.date,
-          kind: isHoliday ? 'HOLIDAY' : 'WEEKLY_OFF',
-          worked_min: d.worked_min,
-          rate_pct: rule.rate_pct,
-          base: rule.base,
-          day_paid: d.day_value > 0,
-        });
-      }
-      // Hours on an off day are paid by the off-day work policy, never as overtime too.
-      d.ot_min = 0;
-    }
   }
 
   // 5c — totals. Late arrivals and early punch-outs are counted for HR, never deducted.
@@ -142,8 +94,10 @@ export function computeMonth(input) {
       off_days_worked: count((d) => d.status === 'HOLIDAY_WORKED' || d.status === 'OFF_WORKED'),
       late_days: count((d) => d.late_min > 0 && working(d)),
       early_out_days: count((d) => d.early_min > 0 && working(d)),
-      ot_min: days.reduce((s, d) => s + (isOffStatus(d.status) ? 0 : d.ot_min), 0),
-      ot_capped_min: days.reduce((s, d) => s + (isOffStatus(d.status) ? 0 : d.ot_capped_min ?? 0), 0),
+      // Hours worked on holidays and weekly offs are overtime too.
+      ot_min: days.reduce((s, d) => s + (d.ot_min ?? 0), 0),
+      offday_ot_min: days.reduce((s, d) => s + (isOffStatus(d.status) ? d.ot_min ?? 0 : 0), 0),
+      ot_capped_min: days.reduce((s, d) => s + (d.ot_capped_min ?? 0), 0),
       worked_min: days.reduce((s, d) => s + d.worked_min, 0),
       day_value_sum,
       paid_days,

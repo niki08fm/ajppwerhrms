@@ -234,21 +234,22 @@ async function dayFromTimes(db, employeeId, date, t) {
     // The end of the day depends only on the in time.
     const [probe] = await dayRegister(db, date, [employeeId], undefined, { times: { in_min: t.in_min, out_min: t.in_min + 1 } });
     if (!probe) throw new AppError('VALIDATION', 'This person was not employed on that date.', 422);
-    if (probe.computed.due_out_min === null) throw new AppError('VALIDATION', 'There is no overtime on an off day: enter the out time instead.', 422, 'ot_min');
+    if (probe.computed.due_out_min === null) throw new AppError('VALIDATION', 'On a holiday or weekly off every hour worked is overtime: enter the out time instead.', 422, 'ot_min');
     out = probe.computed.due_out_min + (t.ot_min ?? 0);
   }
   if (out <= t.in_min) throw new AppError('VALIDATION', 'The out time must be after the in time.', 422, 'out_min');
   const [row] = await dayRegister(db, date, [employeeId], undefined, { times: { in_min: t.in_min, out_min: out } });
   if (!row) throw new AppError('VALIDATION', 'This person was not employed on that date.', 422);
-  // Off days are paid as their policy says, worked or not; the hours worked are paid by the off-day work policy.
-  const c = row.context.kind === 'WORKING' ? row.computed : { ...row.computed, day_value: row.context.off_day_paid ? 1 : 0, ot_min: 0 };
+  // Off days are paid days; the hours worked on one are overtime (the day's own calculation).
+  const c = row.computed;
   return { row, values: { status: c.status, day_value: c.day_value, worked_min: c.worked_min, ot_min: c.ot_min, late_min: c.late_min }, early_min: c.early_min, due_out_min: c.due_out_min, in_min: t.in_min, out_min: out };
 }
 
 /**
  * A day HR marks instead of giving times. On a working day: a full day (with any overtime
  * entered directly), a half day, or absent. On an off day the mark says whether it was
- * worked; the off day itself is paid as its policy says.
+ * worked: the off day is paid either way, and the hours worked (plus any overtime entered)
+ * are overtime.
  */
 function markedDay(row, status, otMin) {
   const c = row.context;
@@ -256,7 +257,7 @@ function markedDay(row, status, otMin) {
   const worked = status === 'PRESENT' ? full : status === 'HALF_DAY' ? Math.round(full / 2) : 0;
   if (c.kind !== 'WORKING') {
     const offStatus = c.kind === 'HOLIDAY' ? (worked ? 'HOLIDAY_WORKED' : 'HOLIDAY') : worked ? 'OFF_WORKED' : 'WEEKLY_OFF';
-    return { status: offStatus, day_value: c.off_day_paid ? 1 : 0, worked_min: worked, ot_min: 0, late_min: 0 };
+    return { status: offStatus, day_value: 1, worked_min: worked, ot_min: worked + (status === 'PRESENT' ? otMin ?? 0 : 0), late_min: 0 };
   }
   return { status, day_value: status === 'PRESENT' ? 1 : status === 'HALF_DAY' ? 0.5 : 0, worked_min: worked, ot_min: status === 'PRESENT' ? otMin : 0, late_min: 0 };
 }
@@ -271,7 +272,8 @@ async function writeOverride(tx, b, actor, ip) {
     proposed = r.values;
     times = { in_min: r.in_min, out_min: r.out_min };
   } else {
-    if (b.ot_min > 0 && (b.status !== 'PRESENT' || row.context.kind !== 'WORKING')) throw new AppError('VALIDATION', 'Overtime goes with a full working day.', 422, 'ot_min');
+    // Extra overtime goes with a full day, on a working day or an off day (where the day's hours are overtime already).
+    if (b.ot_min > 0 && b.status !== 'PRESENT') throw new AppError('VALIDATION', 'Overtime goes with a full day.', 422, 'ot_min');
     proposed = markedDay(row, b.status, b.ot_min);
   }
   // Compare against the day as it stands: a correction that changes nothing is noise in the audit trail.
@@ -476,6 +478,8 @@ export const listOvertime = asyncHandler(async (req, res) => {
         policy: pol ? { name: pol.name, version: pol.version } : null,
         amount: ps.result.ot?.amount ?? 0,
         offday_days: m.result.offday_work.length,
+        /** Overtime minutes worked on holidays and weekly offs (part of ot_min) */
+        offday_ot_min: m.result.totals.offday_ot_min ?? 0,
         offday_amount: ps.result.lines.filter((l) => l.kind === 'OFFDAY').reduce((s, l) => s + l.amount, 0),
         over_cap: (ps.result.ot?.excess_min ?? 0) > 0,
       });

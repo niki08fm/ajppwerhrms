@@ -97,8 +97,8 @@ describe('Recorded overtime attributed to the site where its interval occurred',
     expect(r.day.status).toBe('MISSING_PUNCH');
     expect(r.bySite).toEqual({});
   });
-  it.each(['is_holiday', 'is_weekly_off'])('keeps %s work out of OT', (kind) => {
-    expect(calculate(interval('alpha', '09:00', '20:00'), { [kind]: true }).bySite).toEqual({});
+  it.each(['is_holiday', 'is_weekly_off'])('counts every hour of %s work as OT, at the site it was worked', (kind) => {
+    expect(calculate([...interval('alpha', '09:00', '13:00'), ...interval('beta', '14:00', '20:00')], { [kind]: true }).bySite).toEqual({ alpha: 240, beta: 360 });
   });
   it('records overtime without an overtime policy, every minute after the shift end', () => {
     expect(calculate(interval('alpha', '09:00', '20:00'), { overtime: null }).bySite).toEqual({ alpha: 150 });

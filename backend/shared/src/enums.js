@@ -4,7 +4,12 @@ export const GENDERS = ['MALE', 'FEMALE', 'OTHER'];
 
 /** Lateness is recorded and flagged, never deducted: there is no late-penalty kind. */
 /** Exits have no policy: there is no notice period, and the checklist is the same for everyone (EXIT_CHECKLIST). */
-export const POLICY_KINDS = ['ATTENDANCE', 'OVERTIME', 'WEEKOFF_PAY', 'HOLIDAY_PAY', 'HOLIDAY_WORK', 'LEAVE', 'GRATUITY'];
+/**
+ * Weekly-off pay, holiday pay and off-day work are retired: holidays and weekly offs are always
+ * paid, and hours worked on them are overtime under the pay group's overtime policy. The kinds
+ * stay in the database so old rows still read.
+ */
+export const POLICY_KINDS = ['ATTENDANCE', 'OVERTIME', 'LEAVE', 'GRATUITY'];
 
 export const POLICY_KIND_LABELS = {
   ATTENDANCE: 'Attendance',
