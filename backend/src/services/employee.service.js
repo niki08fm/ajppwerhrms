@@ -1,16 +1,18 @@
 import { MODEL_VERSION as FACE_MODEL_VERSION } from '@ajpwer/face';
-import { ONBOARDING_TASKS, POLICY_KINDS, POLICY_KIND_LABELS, POLICY_KIND_MISSING_WARNING } from '@ajpwer/shared';
+import { EMPLOYEE_CODE_PREFIX, ONBOARDING_TASKS, POLICY_KINDS, POLICY_KIND_LABELS, POLICY_KIND_MISSING_WARNING } from '@ajpwer/shared';
 import { pickPolicy } from '../calculations/index.js';
 import { decryptPII, maskAccount, maskPan } from '../utils/crypto.js';
 import { fromDbDate, n } from '../utils/dbDates.js';
 import { payGroupRules, salaryOn } from './rules.service.js';
 
 /** Next employee code: AJ0001, AJ0002, … */
+/** The next code: AJPS0001, AJPS0002, … (deleted people's codes are never reused). */
 export async function nextEmployeeCode(db) {
+  const pattern = `^${EMPLOYEE_CODE_PREFIX}[0-9]+$`;
   const rows = await db.$queryRaw`
-    SELECT MAX(NULLIF(regexp_replace(code, '\\D', '', 'g'), '')::int) AS max FROM employee WHERE code ~ '^AJ[0-9]+$'`;
+    SELECT MAX(NULLIF(regexp_replace(code, '\\D', '', 'g'), '')::int) AS max FROM employee WHERE code ~ ${pattern}`;
   const next = (rows[0]?.max ?? 0) + 1;
-  return `AJ${String(next).padStart(4, '0')}`;
+  return `${EMPLOYEE_CODE_PREFIX}${String(next).padStart(4, '0')}`;
 }
 
 export function loadEmployee(db, id) {

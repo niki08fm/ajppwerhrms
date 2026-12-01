@@ -166,6 +166,9 @@ export const COMPANIES = [
   { key: 'AJ', name: 'AJ Power' },
   { key: 'TP', name: 'Techpi' },
 ];
+/** New employees are numbered AJPS0001, AJPS0002, … */
+export const EMPLOYEE_CODE_PREFIX = 'AJPS';
+
 export const companyOf = (code) => (String(code ?? '').toUpperCase().startsWith('TP') ? 'TP' : 'AJ');
 
 export const PAYSLIP_LINE_KINDS = ['COMPONENT', 'YEARLY', 'OT', 'OFFDAY', 'ADHOC', 'DEDUCTION', 'REIMBURSEMENT', 'EMPLOYER'];

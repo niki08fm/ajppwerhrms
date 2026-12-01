@@ -20,6 +20,7 @@ import {
   generateSitePassword,
   addDays,
   BRANCH_ROLE,
+  EMPLOYEE_CODE_PREFIX,
   addMonths,
   AJPWER_LEAVE_RULES,
   AJPWER_RATES,
@@ -538,7 +539,7 @@ async function main() {
   let seq = 0;
   for (const p of people) {
     seq++;
-    const code = `AJ${String(seq).padStart(4, '0')}`;
+    const code = `${EMPLOYEE_CODE_PREFIX}${String(seq).padStart(4, '0')}`;
     const comps = await components(structureOf(p).id);
     const pfChoice = { pf_enabled: true, pf_restrict_to_ceiling: !p.pfOff, vpf_pct: 0 };
     let monthly = p.amount;

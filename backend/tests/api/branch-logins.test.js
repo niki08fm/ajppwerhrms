@@ -43,6 +43,11 @@ describe('Branch logins', () => {
 
     const added = await agent.post('/api/v1/branch/employees').send(newPerson({ status: 'ACTIVE' }));
     expect(added.status, JSON.stringify(added.body)).toBe(201);
+    // New employees are numbered AJPS0001, AJPS0002, …
+    expect(added.body.data.code).toBe('AJPS0001');
+    const next = await f.agent.post('/api/v1/employees').send(newPerson({ name: 'Ravi Teja', phone: '9876500012' }));
+    expect(next.status, JSON.stringify(next.body)).toBe(201);
+    expect(next.body.data.code).toBe('AJPS0002');
     const e = await prisma.employee.findUniqueOrThrow({ where: { id: added.body.data.id }, include: { identity: true, statutory: true, salaries: true } });
     expect(e.status).toBe('ONBOARDING'); // HR reviews; a branch cannot make anyone active
     expect(e.identity).toMatchObject({ bank_last4: '9012', bank_ifsc: 'SBIN0001234', uan: '100200300400' });
@@ -50,7 +55,7 @@ describe('Branch logins', () => {
     expect(e.salaries).toHaveLength(1);
 
     const mine = await agent.get('/api/v1/branch/employees');
-    expect(mine.body.data.map((x) => x.id)).toEqual([e.id]);
+    expect(mine.body.data.map((x) => x.id)).toEqual([e.id]); // HR's own addition is not in the branch's list
     expect(mine.body.data[0]).not.toHaveProperty('bank_last4');
     // HR's own additions and older people are not in the branch list.
     expect(Object.values(f.employees).some((id) => mine.body.data.some((x) => x.id === id))).toBe(false);

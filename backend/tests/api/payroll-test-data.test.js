@@ -136,7 +136,7 @@ describe('development payroll test-data replacement', () => {
     const replaced = await replacePayrollEmployeeData(prisma, options({ report: source, plan }));
     expect(replaced).toMatchObject({ imported_rows: 2, salary_rows: 0, attendance_rows: 0,
       missing_salary_rows: 2, missing_attendance_rows: 2, salary_structure: 'Employee', calendar_method: 'ACTUAL', leave_policy: null });
-    expect(replaced.code_map.map((entry) => entry.code)).toEqual(['AJ0001', 'AJ0002']);
+    expect(replaced.code_map.map((entry) => entry.code)).toEqual(['AJPS0001', 'AJPS0002']);
     expect(replaced.code_map.map((entry) => entry.source_code)).toEqual(['SOURCE-IGNORED', 'SOURCE-IGNORED']);
     const imported = await prisma.employee.findMany({ orderBy: { code: 'asc' }, include: { statutory: true, identity: true } });
     expect(imported).toHaveLength(2);
