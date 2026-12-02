@@ -3,10 +3,11 @@ import { Link } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, FilePlus2, Pencil, Printer, Send, Undo2 } from 'lucide-react';
 import { toast } from 'sonner';
-import { EXIT_REASONS } from '@ajpwer/shared';
+import { EXIT_REASON_HINTS, EXIT_REASONS, formatINR } from '@ajpwer/shared';
 import { api, errorMessage } from '@/services/api';
 import { useLookups } from '@/hooks/useLookups';
 import { exitName, longDate, monthLabel } from '@/utils';
+import { useDebounced } from '@/hooks';
 import { KV, Money, Mono } from '@/components/bits';
 import { Chip, ErrorState, Notice, SkeletonBlock } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -98,11 +99,12 @@ export function ExitTab({ e }) {
           <KV
             cols={3}
             items={[
-              ['Exit recorded on', longDate(x.resigned_on)],
+              [noticeDateLabel(x.exit_reason), longDate(x.resigned_on)],
               ['Last working day', longDate(x.last_day)],
               ['F&F', fnfStatus(s)],
             ]}
           />
+          {x.notice && <NoticeSummary n={x.notice} line={x.notice_line} className="mt-3" />}
           {x.status === 'EXITED' && <p className="mt-3 text-[13px] text-muted-foreground">The biometric has been deleted. Employment and payroll records are kept, and the profile is read-only.</p>}
         </CardBody>
       </Step>
@@ -314,6 +316,37 @@ function ExitLetters({ e, x }) {
 }
 
 /** Record an exit, or change one already recorded: its kind and last working day. */
+/** What the date of an exit is called, by its kind. */
+export const noticeDateLabel = (reason) =>
+  reason === 'RESIGNATION' ? 'Resignation submitted on'
+  : reason === 'TERMINATION' || reason === 'TERMINATION_MISCONDUCT' ? 'Termination letter given on'
+  : reason === 'ABSCONDING' ? 'Marked absconding on'
+  : reason === 'DEATH' ? 'Date of death'
+  : 'Exit recorded on';
+
+/** The notice in words: days by designation, short or not, and the money either way. */
+export function NoticeSummary({ n, line, className }) {
+  if (!n.policy) return <div className={className}><Notice tone="info">No notice period policy on this pay group: nothing is recovered or paid for notice.</Notice></div>;
+  const head = `${n.matched_designation ?? `${n.designation} (default)`}: ${n.required_days} days' notice, full notice ends ${longDate(n.full_notice_last_day)}. Served ${n.served_days} day${n.served_days === 1 ? '' : 's'}.`;
+  let tail;
+  if (!n.direction) tail = 'No notice either way for this kind of exit.';
+  else if (!n.shortfall_days) tail = 'Full notice served: nothing to recover or pay.';
+  else if (n.direction === 'RECOVER') tail = `${n.shortfall_days} days short × ${formatINR(n.day_amount)} = ${formatINR(n.amount)} recovered from the F&F. Waive it fully or partly on the F&F if you decide to.`;
+  else tail = `${n.shortfall_days} days of notice not given × ${formatINR(n.day_amount)} = ${formatINR(n.amount)} paid to the employee as notice pay in the F&F.`;
+  let waiver = null;
+  if (line?.excluded) waiver = `Waived in full on the F&F: ${line.excluded_reason}`;
+  else if (line?.days_reason && line.days < line.computed_days) waiver = `${line.computed_days - line.days} of ${line.computed_days} days waived on the F&F (${formatINR(line.amount)} still recovered): ${line.days_reason}`;
+  return (
+    <div className={className}>
+      <Notice tone={n.direction === 'RECOVER' && n.shortfall_days && !line?.excluded ? 'warning' : 'info'}>
+        <span className="block">{head}</span>
+        <span className="block font-medium">{tail}</span>
+        {waiver && <span className="block">{waiver}</span>}
+      </Notice>
+    </div>
+  );
+}
+
 export function ExitDialog({ e, x, change, onClose }) {
   const qc = useQueryClient();
   const { data: lk } = useLookups();
@@ -322,9 +355,19 @@ export function ExitDialog({ e, x, change, onClose }) {
     exit_reason: change ? x.exit_reason : 'RESIGNATION',
     resigned_on: change ? x.resigned_on : today,
     last_day: change ? x.last_day : '',
+    immediate: change ? x.resigned_on === x.last_day && ['TERMINATION', 'TERMINATION_MISCONDUCT'].includes(x.exit_reason) : false,
     note: '',
   });
-  const body = { resigned_on: f.resigned_on, last_day: f.last_day, exit_reason: f.exit_reason, ...(f.note ? { note: f.note } : {}) };
+  const termination = f.exit_reason === 'TERMINATION' || f.exit_reason === 'TERMINATION_MISCONDUCT';
+  const lastDay = termination && f.immediate ? f.resigned_on : f.last_day;
+  const body = { resigned_on: f.resigned_on, last_day: lastDay, exit_reason: f.exit_reason, ...(f.note ? { note: f.note } : {}) };
+  const args = useDebounced(JSON.stringify({ reason: f.exit_reason, notice_date: f.resigned_on, last_day: lastDay || f.resigned_on }), 250);
+  const preview = useQuery({
+    queryKey: ['notice-preview', e.id, args],
+    queryFn: () => api.get(`/employees/${e.id}/notice-preview`, JSON.parse(args)).then((r) => r.data),
+    enabled: !!f.resigned_on && (!lastDay || lastDay >= f.resigned_on),
+    retry: false,
+  });
   const save = useMutation({
     mutationFn: () => (change ? api.patch(`/employees/${e.id}/exit`, body) : api.post(`/employees/${e.id}/resign`, body)),
     onSuccess: () => {
@@ -334,49 +377,68 @@ export function ExitDialog({ e, x, change, onClose }) {
     },
     onError: (err) => toast.error(errorMessage(err)),
   });
+  const n = preview.data;
   return (
     <Dialog
       open
+      wide
       onOpenChange={(o) => !o && onClose()}
       title={change ? `Change ${e.name}'s exit` : `Record ${e.name}'s exit`}
-      description="No notice period: they work until the last day."
+      description={`${e.designation ? `${e.designation}. ` : ''}Pick what happened, then the dates. The notice period follows the pay group's notice policy.`}
       footer={
         <>
           <Button variant="outline" onClick={onClose}>
             Cancel
           </Button>
-          <Button loading={save.isPending} disabled={!f.last_day || !f.resigned_on} onClick={() => save.mutate()}>
+          <Button loading={save.isPending} disabled={!lastDay || !f.resigned_on || lastDay < f.resigned_on} onClick={() => save.mutate()}>
             {change ? 'Save changes' : 'Record the exit'}
           </Button>
         </>
       }
     >
-      <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Kind of exit" className="sm:col-span-2">
-          {(id) => (
-            <Select id={id} value={f.exit_reason} onChange={(ev) => setF({ ...f, exit_reason: ev.target.value })}>
-              {EXIT_REASONS.map((r) => (
-                <option key={r} value={r}>
-                  {exitName(r)}
-                </option>
-              ))}
-            </Select>
+      <div className="grid gap-4 md:grid-cols-2">
+        <div>
+          <div className="mb-1.5 text-sm font-medium">What happened</div>
+          <ChoiceCards
+            name="exit-reason"
+            value={f.exit_reason}
+            onChange={(v) => setF({ ...f, exit_reason: v, immediate: v === 'TERMINATION' || v === 'TERMINATION_MISCONDUCT' ? f.immediate : false })}
+            options={EXIT_REASONS.map((r) => ({ value: r, label: exitName(r), description: r === f.exit_reason ? EXIT_REASON_HINTS[r] : undefined }))}
+          />
+        </div>
+        <div className="flex flex-col gap-3">
+          <Field label={noticeDateLabel(f.exit_reason)} required>
+            {(id) => <Input id={id} type="date" value={f.resigned_on} onChange={(ev) => setF({ ...f, resigned_on: ev.target.value })} />}
+          </Field>
+          {termination && (
+            <label className="flex items-center gap-2 text-[14px]">
+              <Checkbox checked={f.immediate} label="With immediate effect" onCheckedChange={(v) => setF({ ...f, immediate: !!v })} />
+              With immediate effect: the last working day is the same day
+            </label>
           )}
-        </Field>
-        <Field label={f.exit_reason === 'RESIGNATION' ? 'Resigned on' : f.exit_reason === 'DEATH' ? 'Date of death' : 'Exit recorded on'}>
-          {(id) => <Input id={id} type="date" value={f.resigned_on} onChange={(ev) => setF({ ...f, resigned_on: ev.target.value })} />}
-        </Field>
-        <Field label="Last working day" required>
-          {(id) => <Input id={id} type="date" value={f.last_day} min={f.resigned_on} onChange={(ev) => setF({ ...f, last_day: ev.target.value })} />}
-        </Field>
-        <Field label="Note" className="sm:col-span-2">
-          {(id) => <Textarea id={id} value={f.note} onChange={(ev) => setF({ ...f, note: ev.target.value })} />}
-        </Field>
-        {f.exit_reason === 'DEATH' && (
-          <div className="sm:col-span-2">
-            <Notice tone="info">Gratuity is paid whatever the years of service on death (Payment of Gratuity Act).</Notice>
-          </div>
-        )}
+          <Field
+            label="Last working day"
+            required
+            hint={f.exit_reason === 'RESIGNATION' && n?.policy && n.full_notice_last_day ? `Full notice ends ${longDate(n.full_notice_last_day)}` : undefined}
+          >
+            {(id) => (
+              <div className="flex flex-wrap items-center gap-2">
+                <Input id={id} type="date" className="w-auto" value={lastDay} disabled={termination && f.immediate} min={f.resigned_on} onChange={(ev) => setF({ ...f, last_day: ev.target.value })} />
+                {f.exit_reason === 'RESIGNATION' && n?.policy && n.full_notice_last_day && n.full_notice_last_day !== f.last_day && (
+                  <Button size="sm" variant="outline" onClick={() => setF({ ...f, last_day: n.full_notice_last_day })}>
+                    Serve full notice
+                  </Button>
+                )}
+              </div>
+            )}
+          </Field>
+          {n && lastDay && <NoticeSummary n={n} />}
+          {preview.isError && <p className="text-[13px] text-destructive">{errorMessage(preview.error)}</p>}
+          <Field label="Note">
+            {(id) => <Textarea id={id} value={f.note} onChange={(ev) => setF({ ...f, note: ev.target.value })} placeholder="For example: resignation letter received by email" />}
+          </Field>
+          {f.exit_reason === 'DEATH' && <Notice tone="info">Gratuity is paid whatever the years of service on death (Payment of Gratuity Act).</Notice>}
+        </div>
       </div>
     </Dialog>
   );

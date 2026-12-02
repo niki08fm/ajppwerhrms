@@ -47,8 +47,10 @@ enum PolicyKind {
   LATE_PENALTY
   LEAVE
   GRATUITY
-  // Retired: exits have no policy and no notice period. Kept so old rows still read.
+  // Retired: an older exit policy. Kept so old rows still read.
   EXIT
+  /// Notice period by designation, and what each kind of exit recovers or pays
+  NOTICE_PERIOD
 }
 
 enum PolicyStatus {

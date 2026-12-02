@@ -374,6 +374,53 @@ export const leaveRulesSchema = z
     message: 'Only one leave type can pay absences automatically',
   });
 
+/**
+ * Notice period, by the designation someone holds when they leave. HR writes the rules:
+ * the days for each designation (and a default), what one day is worth, how days are
+ * counted, and what happens for each kind of exit.
+ */
+export const NOTICE_COUNTING = ['NEXT_DAY', 'SAME_DAY'];
+export const NOTICE_COUNTING_LABELS = {
+  NEXT_DAY: 'Notice starts the day after it is given',
+  SAME_DAY: 'The day notice is given counts as day 1',
+};
+export const noticeRulesSchema = z
+  .object({
+    /** Days for any designation not listed */
+    default_days: z.number().int().min(0).max(365),
+    /** Days by designation, matched ignoring case and spaces at the ends */
+    by_designation: z
+      .array(z.object({ designation: z.string().trim().min(1).max(80), days: z.number().int().min(0).max(365) }).strict())
+      .max(200)
+      .default([]),
+    /** One day is this monthly wage ÷ divisor */
+    base: z.enum(OT_BASES).default('GROSS'),
+    divisor: z.number().int().min(1).max(31).default(30),
+    counting: z.enum(NOTICE_COUNTING).default('NEXT_DAY'),
+    /** Unpaid absent days in the notice do not count as notice served */
+    unpaid_absence_not_served: z.boolean().default(false),
+    /** Resignation without the full notice: recover the days short from the F&F */
+    recover_on_resignation: z.boolean().default(true),
+    /** Absconding: no notice was given, recover the full notice */
+    recover_on_absconding: z.boolean().default(true),
+    /** Terminated by the company (not for misconduct): pay the notice not given */
+    pay_on_termination: z.boolean().default(true),
+    /** Terminated for misconduct: recover notice from the employee */
+    recover_on_misconduct: z.boolean().default(false),
+  })
+  .strict()
+  .refine((r) => new Set(r.by_designation.map((d) => d.designation.toLowerCase())).size === r.by_designation.length, {
+    message: 'Each designation can be listed once',
+    path: ['by_designation'],
+  });
+
+/** The notice days for a designation: its own row, else the default. */
+export function noticeDaysFor(rules, designation) {
+  const key = String(designation ?? '').trim().toLowerCase();
+  const row = rules.by_designation?.find((d) => d.designation.trim().toLowerCase() === key);
+  return row ? { days: row.days, matched: row.designation } : { days: rules.default_days, matched: null };
+}
+
 export const policyRuleSchemas = {
   ATTENDANCE: attendanceRulesSchema,
   OVERTIME: overtimeRulesSchema,
@@ -382,6 +429,7 @@ export const policyRuleSchemas = {
   HOLIDAY_WORK: holidayWorkRulesSchema,
   LEAVE: leaveRulesSchema,
   GRATUITY: gratuityRulesSchema,
+  NOTICE_PERIOD: noticeRulesSchema,
 };
 
 export function parsePolicyRules(kind, rules) {

@@ -21,7 +21,7 @@ export const search = asyncHandler(async (req, res) => {
 
 /** Everything a form needs for its dropdowns, in one call. */
 export const getLookups = asyncHandler(async (_req, res) => {
-  const [departments, payGroups, sites, shifts, structures, projects, ptStates] = await Promise.all([
+  const [departments, payGroups, sites, shifts, structures, projects, ptStates, designations] = await Promise.all([
     prisma.department.findMany({ where: { deleted_at: null }, select: { id: true, name: true, colour: true }, orderBy: { name: 'asc' } }),
     prisma.payGroup.findMany({ where: { deleted_at: null }, select: { id: true, name: true, calendar_method: true, weekly_off: true }, orderBy: { name: 'asc' } }),
     prisma.site.findMany({ where: { deleted_at: null }, select: { id: true, code: true, name: true, state: true, is_active: true }, orderBy: { name: 'asc' } }),
@@ -31,6 +31,8 @@ export const getLookups = asyncHandler(async (_req, res) => {
       .then((rows) => [...new Map(rows.map((r) => [r.lineage_id, r]).reverse()).values()].map((r) => ({ id: r.lineage_id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name))),
     prisma.project.findMany({ where: { deleted_at: null }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } }),
     prisma.ptSlab.findMany({ where: { deleted_at: null }, distinct: ['state'], select: { state: true } }),
+    // Designations in use: suggestions for forms and the notice period policy.
+    prisma.employee.findMany({ where: { deleted_at: null }, distinct: ['designation'], select: { designation: true }, orderBy: { designation: 'asc' } }),
   ]);
   res.json({
     data: {
@@ -42,6 +44,7 @@ export const getLookups = asyncHandler(async (_req, res) => {
       projects,
       pt_states: [...new Set([...ptStates.map((p) => p.state), 'Delhi'])].sort(),
       states: INDIAN_STATES,
+      designations: designations.map((d) => d.designation).filter(Boolean),
       today: istDate(new Date()),
     },
   });

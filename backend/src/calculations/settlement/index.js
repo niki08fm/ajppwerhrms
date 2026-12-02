@@ -1,5 +1,8 @@
 import { daysToHundredths, formatINR, formatYearMonth, mulDiv, OT_BASE_LABELS, serviceLength } from '@ajpwer/shared';
 import { describeEncash } from '../leave/index.js';
+import { describeNotice } from './notice.js';
+
+export { computeNotice, describeNotice } from './notice.js';
 
 /**
  * Gratuity, by the pay group's gratuity policy, after min_years of service:
@@ -50,18 +53,22 @@ export const LEAVE_ENCASH_EXEMPT = 25_00_000_00;
 export function settlementTaxable(earnings, monthlyBasic) {
   const live = earnings.filter((l) => !l.excluded);
   const sum = (test) => live.filter((l) => test(l.code)).reduce((s, l) => s + l.amount, 0);
-  const added = sum((c) => c.startsWith('ADJ:'));
+  // Notice pay in lieu is salary: taxable in full.
+  const added = sum((c) => c.startsWith('ADJ:') || c === 'NOTICE_PAY');
   const gratuity = Math.max(0, sum((c) => c === 'GRATUITY') - GRATUITY_EXEMPT);
   const leave = Math.max(0, sum((c) => c.startsWith('LEAVE_ENCASH:')) - Math.min(LEAVE_ENCASH_EXEMPT, monthlyBasic * 10));
   return { added, gratuity, leave, total: added + gratuity + leave };
 }
 
 /** Lines HR can switch off on a settlement. The final month's salary and its statutory deductions stay. */
-const switchable = (code) => /^(LEAVE_ENCASH:|LOAN:|ADVANCE:|HELD:)/.test(code) || ['GRATUITY', 'PENDING_REIMB', 'FINAL_REIMB'].includes(code);
+const switchable = (code) => /^(LEAVE_ENCASH:|LOAN:|ADVANCE:|HELD:)/.test(code) || ['GRATUITY', 'PENDING_REIMB', 'FINAL_REIMB', 'NOTICE_RECOVERY', 'NOTICE_PAY'].includes(code);
 
 /**
- * Full and final settlement. Pure. No asset recovery: AJPWER does not issue assets, and
- * there is no notice period to recover or pay.
+ * Full and final settlement. Pure. No asset recovery: AJPWER does not issue assets.
+ *
+ * Notice (the NOTICE_PERIOD policy, worked out by computeNotice): days short on a resignation
+ * or absconding are recovered; notice not given on a termination by the company is paid.
+ * HR waives a recovery in full by switching the line off, or in part by changing its days.
  *
  * Leave left is paid as the leave policy says for each type; gratuity follows the gratuity
  * policy (on death the years of service do not matter — the Payment of Gratuity Act); a
@@ -109,6 +116,15 @@ export function computeSettlement(input) {
     if (gratuity.amount > 0) earnings.push({ code: 'GRATUITY', name: 'Gratuity', amount: gratuity.amount, detail: describeGratuity(gratuity, rules) + (waived ? ' — paid on death whatever the years of service' : '') });
   }
 
+  // Notice paid in lieu by the company (termination), as a day-based line HR can change.
+  const notice = input.notice ?? null;
+  const noticeLine = (code, name) => dayLine(code, notice.shortfall_days, input.notice_wages, input.notice_divisor, (d) => ({
+    name,
+    detail: `${describeNotice(notice)}; ${d} day${d === 1 ? '' : 's'} × ${OT_BASE_LABELS[input.notice_base] ?? 'Gross'} ÷ ${input.notice_divisor}`,
+    notice: true,
+  }));
+  if (notice?.direction === 'PAY' && notice.shortfall_days > 0) earnings.push(noticeLine('NOTICE_PAY', 'Notice pay in lieu of notice'));
+
   if (input.pending_reimbursements > 0) {
     earnings.push({ code: 'PENDING_REIMB', name: 'Pending reimbursements', amount: input.pending_reimbursements });
   }
@@ -123,6 +139,9 @@ export function computeSettlement(input) {
   if (input.settlement_tds?.amount > 0) {
     deductions.push({ code: 'TDS_FNF', name: 'Income tax on settlement payments', amount: input.settlement_tds.amount, detail: input.settlement_tds.detail });
   }
+
+  // Days short of the notice, recovered (HR can waive all or some of them).
+  if (notice?.direction === 'RECOVER' && notice.shortfall_days > 0) deductions.push(noticeLine('NOTICE_RECOVERY', 'Notice period shortfall'));
 
   // At settlement the recovery cap does not apply: the full balance is due.
   for (const l of input.loans_outstanding) if (l.amount > 0) deductions.push({ code: `LOAN:${l.id}`, name: `Loan outstanding — ${l.label}`, amount: l.amount });
@@ -162,6 +181,9 @@ export function computeSettlement(input) {
   if (net < 0) {
     clearance.push({ code: 'NEGATIVE_NET', severity: 'WARNING', message: 'Net is negative — decide whether to write it off or pursue it' });
   }
+  if (!input.notice_rules && ['RESIGNATION', 'ABSCONDING', 'TERMINATION'].includes(reason)) {
+    clearance.push({ code: 'NO_NOTICE_POLICY', severity: 'WARNING', message: 'No notice period policy applies on the last day, so nothing is recovered or paid for notice. Attach one to the pay group if notice applies.' });
+  }
   if (!rules) clearance.push({ code: 'NO_GRATUITY_POLICY', severity: 'WARNING', message: 'No gratuity policy applies on the last day, so no gratuity is calculated. Attach one to the pay group if gratuity is due.' });
   if (gratuity?.warning) clearance.push({ code: 'GRATUITY_THRESHOLD', severity: 'WARNING', message: gratuity.warning });
 
@@ -175,6 +197,7 @@ export function computeSettlement(input) {
     payable: net > 0 ? net : 0,
     service: { years: service.years, months: service.months, days: service.days },
     gratuity,
+    notice,
     exit_reason: reason,
     clearance,
     can_pay: !clearance.some((c) => c.severity === 'BLOCKING'),

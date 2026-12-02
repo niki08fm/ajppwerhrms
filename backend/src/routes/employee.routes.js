@@ -48,6 +48,7 @@ employeesRouter.post('/:id/activate', requirePerm('people.write'), employeeContr
 // ─── Exit ────────────────────────────────────────────────────────────────────
 employeesRouter.post('/:id/resign', requirePerm('people.write'), employeeController.resign);
 employeesRouter.get('/:id/exit', requirePerm('people.read'), exitController.getExit);
+employeesRouter.get('/:id/notice-preview', requirePerm('people.read'), exitController.previewNotice);
 employeesRouter.patch('/:id/exit', requirePerm('people.write'), exitController.changeExit);
 employeesRouter.post('/:id/exit/withdraw', requirePerm('people.write'), exitController.withdrawExit);
 employeesRouter.post('/:id/exit/tasks/:code', requirePerm('people.write'), exitController.setExitTask);

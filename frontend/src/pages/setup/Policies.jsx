@@ -35,6 +35,8 @@ function summary(p, full = false) {
         .map((t) => `${t.code}${t.auto_apply ? ' (pays absences)' : ''}`)
         .join(', ')}`;
     }
+    case 'NOTICE_PERIOD':
+      return `${r.default_days} days${r.by_designation?.length ? `; ${r.by_designation.map((d) => `${d.designation} ${d.days}`).join(', ')}` : ''} · a day is ${r.base === 'BASIC_HRA' ? 'basic + HRA' : r.base.toLowerCase()} ÷ ${r.divisor}`;
     case 'GRATUITY':
       return `From ${r.min_years} years, ${r.days_per_year}/${r.divisor} of last ${r.base === 'BASIC_HRA' ? 'basic + HRA' : r.base.toLowerCase()} a year, ${r.max_amount === null ? 'no ceiling' : `up to ${formatINR(r.max_amount)}`}`;
   }

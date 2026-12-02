@@ -3,6 +3,8 @@ import {
   formatINR,
   formatMinutes,
   GRATUITY_PART_YEAR_LABELS,
+  NOTICE_COUNTING,
+  NOTICE_COUNTING_LABELS,
   GRATUITY_PART_YEARS,
   describeOvertimeBase,
   describeOvertimeRate,
@@ -22,6 +24,7 @@ import { Notice } from '@/components/states';
 import { Field, Input, MoneyInput, Select } from '@/components/ui/form';
 import { Switch } from '@/components/ui/overlay';
 import { LeaveExample, LeaveRulesForm } from './LeaveRulesForm';
+import { useLookups } from '@/hooks/useLookups';
 
 export const DEFAULT_RULES = {
   ATTENDANCE: { standard_min: 540, half_day_min: 0, half_day_upto_min: 240, grace_min: 15 },
@@ -31,6 +34,18 @@ export const DEFAULT_RULES = {
   HOLIDAY_WORK: { holiday: { mode: 'PAY', rate_pct: 200, base: 'GROSS', min_minutes: 240 }, weekly_off: { mode: 'PAY', rate_pct: 200, base: 'GROSS', min_minutes: 240 } },
   LEAVE: AJPWER_LEAVE_RULES,
   GRATUITY: STATUTORY_GRATUITY_RULES,
+  NOTICE_PERIOD: {
+    default_days: 30,
+    by_designation: [],
+    base: 'GROSS',
+    divisor: 30,
+    counting: 'NEXT_DAY',
+    unpaid_absence_not_served: false,
+    recover_on_resignation: true,
+    recover_on_absconding: true,
+    pay_on_termination: true,
+    recover_on_misconduct: false,
+  },
 };
 
 const rateText = (pct) => `${pct}% — normal day plus ${pct - 100 === 100 ? 'one extra day' : pct - 100 === 200 ? 'two extra days' : `${(pct - 100) / 100} extra days`}`;
@@ -334,7 +349,96 @@ export function PolicyForm({ kind, rules, onChange }) {
       );
     case 'LEAVE':
       return <LeaveRulesForm rules={rules} onChange={onChange} />;
+    case 'NOTICE_PERIOD':
+      return <NoticeRulesForm rules={rules} set={set} />;
   }
+}
+
+/** Notice days by designation, what a day is worth, and what each kind of exit does. */
+function NoticeRulesForm({ rules, set }) {
+  const { data: lk } = useLookups();
+  const rows = rules.by_designation ?? [];
+  const put = (next) => set({ by_designation: next });
+  const toggles = [
+    ['recover_on_resignation', 'Resignation without full notice: recover the days short from the F&F'],
+    ['recover_on_absconding', 'Absconding: recover the full notice from the F&F'],
+    ['pay_on_termination', 'Terminated by the company (not misconduct): pay the notice not given'],
+    ['recover_on_misconduct', 'Terminated for misconduct: recover notice from the employee'],
+    ['unpaid_absence_not_served', 'Unpaid absent days during the notice do not count as notice served'],
+  ];
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Field label="Notice for everyone else (days)" hint="Designations not listed below">
+          {(id) => <Input id={id} type="number" min={0} max={365} value={rules.default_days} onChange={(e) => set({ default_days: num(e.target.value) })} />}
+        </Field>
+        <Field label="A day of notice is" hint={`${OT_BASE_LABELS[rules.base]} ÷ ${rules.divisor}`}>
+          {(id) => (
+            <div className="flex items-center gap-2">
+              <Select id={id} value={rules.base} onChange={(e) => set({ base: e.target.value })}>
+                {OT_BASES.map((b) => <option key={b} value={b}>{OT_BASE_LABELS[b]}</option>)}
+              </Select>
+              <span className="text-muted-foreground">÷</span>
+              <Input aria-label="Days in a month" type="number" min={1} max={31} className="w-20" value={rules.divisor} onChange={(e) => set({ divisor: num(e.target.value) })} />
+            </div>
+          )}
+        </Field>
+        <Field label="Counting">
+          {(id) => (
+            <Select id={id} value={rules.counting} onChange={(e) => set({ counting: e.target.value })}>
+              {NOTICE_COUNTING.map((c) => <option key={c} value={c}>{NOTICE_COUNTING_LABELS[c]}</option>)}
+            </Select>
+          )}
+        </Field>
+      </div>
+
+      <div>
+        <div className="mb-1.5 text-sm font-medium">Notice by designation</div>
+        <p className="mb-2 text-[13px] text-muted-foreground">The designation the person holds on the day they leave decides the notice.</p>
+        {rows.length > 0 && (
+          <table className="mb-2 w-full max-w-xl text-[14px]">
+            <thead>
+              <tr className="text-left text-[13px] text-muted-foreground">
+                <th className="pb-1 font-medium">Designation</th>
+                <th className="pb-1 font-medium">Notice (days)</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row, i) => (
+                <tr key={i}>
+                  <td className="py-1 pr-3">
+                    <Input aria-label={`Designation ${i + 1}`} list="notice-designations" value={row.designation} onChange={(e) => put(rows.map((x, j) => (j === i ? { ...x, designation: e.target.value } : x)))} />
+                  </td>
+                  <td className="py-1 pr-3">
+                    <Input aria-label={`Notice days ${i + 1}`} type="number" min={0} max={365} className="w-28 num" value={row.days} onChange={(e) => put(rows.map((x, j) => (j === i ? { ...x, days: num(e.target.value) } : x)))} />
+                  </td>
+                  <td className="py-1">
+                    <Button variant="ghost" size="icon" aria-label={`Remove ${row.designation || 'row'}`} onClick={() => put(rows.filter((_, j) => j !== i))}>
+                      <Trash2 />
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <datalist id="notice-designations">{(lk?.designations ?? []).map((d) => <option key={d} value={d} />)}</datalist>
+        <Button variant="outline" size="sm" onClick={() => put([...rows, { designation: '', days: rules.default_days }])}>
+          <Plus /> Add a designation
+        </Button>
+      </div>
+
+      <div className="flex flex-col gap-2 rounded-md border bg-card px-3 py-2.5">
+        {toggles.map(([key, label], i) => (
+          <label key={key} className={`flex items-center justify-between gap-3 text-[14px] ${i ? 'border-t pt-2' : ''}`}>
+            <span>{label}</span>
+            <Switch checked={!!rules[key]} onCheckedChange={(v) => set({ [key]: v })} label={label} />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 const r2 = (p) => formatINR(Math.round(p), { paise: true });
@@ -427,6 +531,18 @@ export function WorkedExample({ kind, rules, s }) {
     );
   } else if (kind === 'LEAVE') {
     body = <LeaveExample rules={rules} s={s} />;
+  } else if (kind === 'NOTICE_PERIOD') {
+    const wages = rules.base === 'BASIC' ? s.basic : rules.base === 'BASIC_HRA' ? s.basic + s.hra : s.gross;
+    const dayPay = Math.round(wages / Math.max(1, rules.divisor));
+    const notice = rules.default_days;
+    const short = Math.min(15, notice);
+    body = (
+      <>
+        On {formatINR(s.gross)} gross, a day of notice is {formatINR(wages)} ÷ {rules.divisor} = <strong>{formatINR(dayPay)}</strong>. With {notice} days' notice:{' '}
+        {rules.recover_on_resignation ? <>resigning and leaving {short} days early recovers {short} × {formatINR(dayPay)} = <strong>{formatINR(dayPay * short)}</strong> from the F&F (HR can waive it there)</> : <>leaving early recovers nothing</>};{' '}
+        {rules.pay_on_termination ? <>terminating with immediate effect pays the employee <strong>{formatINR(dayPay * notice)}</strong></> : <>a termination pays no notice</>}.
+      </>
+    );
   }
   return body ? (
     <Notice tone="info">

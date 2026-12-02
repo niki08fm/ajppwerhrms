@@ -3,13 +3,13 @@ export const EMPLOYEE_STATUSES = ['OFFER', 'ACCEPTED', 'ONBOARDING', 'ACTIVE', '
 export const GENDERS = ['MALE', 'FEMALE', 'OTHER'];
 
 /** Lateness is recorded and flagged, never deducted: there is no late-penalty kind. */
-/** Exits have no policy: there is no notice period, and the checklist is the same for everyone (EXIT_CHECKLIST). */
+/** The exit checklist is the same for everyone (EXIT_CHECKLIST); the notice period is the NOTICE_PERIOD policy. */
 /**
  * Weekly-off pay, holiday pay and off-day work are retired: holidays and weekly offs are always
  * paid, and hours worked on them are overtime under the pay group's overtime policy. The kinds
  * stay in the database so old rows still read.
  */
-export const POLICY_KINDS = ['ATTENDANCE', 'OVERTIME', 'LEAVE', 'GRATUITY'];
+export const POLICY_KINDS = ['ATTENDANCE', 'OVERTIME', 'LEAVE', 'GRATUITY', 'NOTICE_PERIOD'];
 
 export const POLICY_KIND_LABELS = {
   ATTENDANCE: 'Attendance',
@@ -19,6 +19,7 @@ export const POLICY_KIND_LABELS = {
   HOLIDAY_WORK: 'Off-day work',
   LEAVE: 'Leave',
   GRATUITY: 'Gratuity',
+  NOTICE_PERIOD: 'Notice period',
 };
 
 /** What it means in practice when a pay group has no policy of this kind. */
@@ -36,6 +37,7 @@ export const POLICY_KIND_MISSING_WARNING = {
   HOLIDAY_WORK: 'Working a holiday or weekly off earns nothing extra.',
   LEAVE: 'No leave types exist, so approved leave cannot be paid.',
   GRATUITY: 'Nobody in this group is paid gratuity when they leave.',
+  NOTICE_PERIOD: 'No notice period: nothing is recovered for short notice, and nothing is paid on termination.',
 };
 
 export const POLICY_STATUSES = ['ACTIVE', 'RETIRED'];
@@ -139,6 +141,18 @@ export const OVERRIDE_REASON_LABELS = {
   OTHER: 'Other',
 };
 
+/** What each kind of exit means for the notice period, for the exit form. */
+export const EXIT_REASON_HINTS = {
+  RESIGNATION: 'The employee resigned. Days short of their notice are recovered from the F&F (you can waive them there).',
+  ABSCONDING: 'Stopped coming without resigning. No notice was served: the full notice is recovered (you can waive it).',
+  TERMINATION: 'The company ended the job, not for misconduct. The company pays notice pay for any notice not given.',
+  TERMINATION_MISCONDUCT: 'Dismissed for misconduct. Paid for days worked; no notice pay either way unless your policy recovers it.',
+  CONTRACT_END: 'The fixed-term contract ended. No notice either way.',
+  RETIREMENT: 'Retired. No notice either way.',
+  DEATH: 'Death in service. No notice either way; gratuity is paid whatever the years of service.',
+  OTHER: 'Any other exit. No notice either way.',
+};
+
 export const LEAVE_STATUSES = ['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'];
 
 export const FACE_EXCEPTION_STATUSES = ['PENDING', 'APPROVED', 'REJECTED'];
@@ -189,11 +203,12 @@ export const DOCUMENT_TYPES = ['PAN', 'AADHAAR', 'BANK_PROOF', 'PHOTO', 'EDUCATI
 
 export const LETTER_KINDS = ['OFFER', 'JOINING', 'REVISION', 'RELIEVING', 'EXPERIENCE', 'SETTLEMENT'];
 
-export const EXIT_REASONS = ['RESIGNATION', 'TERMINATION', 'CONTRACT_END', 'RETIREMENT', 'ABSCONDING', 'DEATH', 'OTHER'];
+export const EXIT_REASONS = ['RESIGNATION', 'ABSCONDING', 'TERMINATION', 'TERMINATION_MISCONDUCT', 'CONTRACT_END', 'RETIREMENT', 'DEATH', 'OTHER'];
 
 export const EXIT_REASON_LABELS = {
   RESIGNATION: 'Resignation',
-  TERMINATION: 'Termination',
+  TERMINATION: 'Terminated by the company',
+  TERMINATION_MISCONDUCT: 'Terminated for misconduct',
   CONTRACT_END: 'Contract end',
   RETIREMENT: 'Retirement',
   ABSCONDING: 'Absconding',

@@ -64,6 +64,14 @@ export function SettlementPanel({ employeeId, print }) {
   const editable = !print && !d.frozen && !d.locked && can('payroll.run') && !adjust.isPending && !q.isFetching;
   const lineMenu = (l) => {
     const items = [];
+    // Notice recovery: waive all of it, or some of the days, with a reason.
+    if (l.code === 'NOTICE_RECOVERY') {
+      if (l.excluded) return [{ label: 'Undo the waiver', onSelect: () => adjust.mutate({ action: 'INCLUDE', code: l.code }) }];
+      items.push({ label: 'Waive some days…', onSelect: () => setAsk({ action: 'WAIVE_DAYS', code: l.code, computed: l.computed_days, current: l.days, title: 'Waive part of the notice recovery' }) });
+      items.push({ label: 'Waive fully…', onSelect: () => setAsk({ action: 'EXCLUDE', code: l.code, title: 'Waive the notice recovery in full' }) });
+      if (l.days_reason) items.push({ label: `Undo the partial waiver (back to ${l.computed_days} days)`, onSelect: () => adjust.mutate({ action: 'CLEAR_DAYS', code: l.code }) });
+      return items;
+    }
     if (l.switchable) items.push(l.excluded ? { label: 'Switch back on', onSelect: () => adjust.mutate({ action: 'INCLUDE', code: l.code }) } : { label: 'Switch off…', onSelect: () => setAsk({ action: 'EXCLUDE', code: l.code, title: `Switch off ${l.name}` }) });
     if (l.days !== undefined && !l.excluded) {
       items.push({ label: 'Change days…', onSelect: () => setAsk({ action: 'SET_DAYS', code: l.code, days: String(l.days), title: `Days for ${l.name}` }) });
@@ -119,8 +127,12 @@ export function SettlementPanel({ employeeId, print }) {
                         <span className={l.excluded ? 'text-muted-foreground line-through' : undefined}>{l.name}</span>
                         {l.added && <Chip className="ml-1">Added by HR</Chip>}
                         {l.detail && <div className="text-[12px] text-muted-foreground">{l.detail}</div>}
-                        {l.days_reason && <div className="text-[12px] text-info">Changed from {l.computed_days} days: {l.days_reason}</div>}
-                        {l.excluded && <div className="text-[12px] text-destructive">Switched off: {l.excluded_reason}</div>}
+                        {l.days_reason && (
+                          <div className="text-[12px] text-info">
+                            {l.code === 'NOTICE_RECOVERY' && l.days < l.computed_days ? `Waived ${l.computed_days - l.days} of ${l.computed_days} days` : `Changed from ${l.computed_days} days`}: {l.days_reason}
+                          </div>
+                        )}
+                        {l.excluded && <div className="text-[12px] text-destructive">{l.code === 'NOTICE_RECOVERY' ? 'Waived in full' : 'Switched off'}: {l.excluded_reason}</div>}
                       </td>
                       <td className={`py-1.5 text-right ${l.excluded ? 'text-muted-foreground line-through' : ''}`}>
                         <Money value={l.amount} paise />
@@ -178,7 +190,7 @@ export function SettlementPanel({ employeeId, print }) {
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3">
           <div className="min-w-0">
             <div className="font-semibold">Add to this F&F</div>
-            <p className="m-0 text-[13px] text-muted-foreground">An earning (bonus, incentive, reimbursement) or a deduction (notice recovery, asset not returned). Every change needs a reason and is audited. Use the menu on a line to switch it off or change its days.</p>
+            <p className="m-0 text-[13px] text-muted-foreground">An earning (bonus, incentive, reimbursement) or a deduction (asset not returned, damage, other dues; notice recovery is worked out automatically from the notice policy). Every change needs a reason and is audited. Use the menu on a line to switch it off or change its days.</p>
           </div>
           <span className="flex shrink-0 gap-2">
             <Button size="sm" onClick={() => setAsk({ action: 'ADD_LINE', kind: 'EARNING', title: 'Add an earning' })}>
@@ -267,14 +279,18 @@ export default function SettlementStatement({ print }) {
 
 /** One change to a settlement that needs details and a reason. */
 function AdjustDialog({ ask, busy, error, onClose, onSave }) {
-  const [f, setF] = useState({ days: ask.days ?? '', name: '', amount: '', reason: '' });
+  const [f, setF] = useState({ days: ask.days ?? '', waive: ask.computed !== undefined ? String(ask.computed - (ask.current ?? ask.computed)) : '', name: '', amount: '', reason: '' });
+  const waive = Number(f.waive);
+  const waiveOk = f.waive !== '' && Number.isFinite(waive) && waive > 0 && waive < (ask.computed ?? 0);
   const body =
-    ask.action === 'SET_DAYS'
+    ask.action === 'WAIVE_DAYS'
+      ? { action: 'SET_DAYS', code: ask.code, days: (ask.computed ?? 0) - waive, reason: f.reason }
+      : ask.action === 'SET_DAYS'
       ? { action: 'SET_DAYS', code: ask.code, days: Number(f.days), reason: f.reason }
       : ask.action === 'ADD_LINE'
         ? { action: 'ADD_LINE', kind: ask.kind, name: f.name, amount: toPaise(f.amount), reason: f.reason }
         : { action: 'EXCLUDE', code: ask.code, reason: f.reason };
-  const ok = f.reason.trim().length >= 8 && (ask.action !== 'SET_DAYS' || (f.days !== '' && Number.isFinite(Number(f.days)) && Number(f.days) >= 0)) && (ask.action !== 'ADD_LINE' || (f.name.trim().length >= 2 && toPaise(f.amount) > 0));
+  const ok = f.reason.trim().length >= 8 && (ask.action !== 'WAIVE_DAYS' || waiveOk) && (ask.action !== 'SET_DAYS' || (f.days !== '' && Number.isFinite(Number(f.days)) && Number(f.days) >= 0)) && (ask.action !== 'ADD_LINE' || (f.name.trim().length >= 2 && toPaise(f.amount) > 0));
   return (
     <Dialog
       open
@@ -286,13 +302,18 @@ function AdjustDialog({ ask, busy, error, onClose, onSave }) {
             Cancel
           </Button>
           <Button loading={busy} disabled={!ok} onClick={() => onSave(body)}>
-            Save settlement change
+            {ask.action === 'WAIVE_DAYS' || (ask.action === 'EXCLUDE' && ask.code === 'NOTICE_RECOVERY') ? 'Save the waiver' : 'Save settlement change'}
           </Button>
         </>
       }
     >
       {error && <p role="alert" className="mb-3 text-sm text-destructive">{errorMessage(error)}</p>}
       <fieldset disabled={busy} className="grid gap-3">
+        {ask.action === 'WAIVE_DAYS' && (
+          <Field label="Days to waive" hint={`${ask.computed} days short. Waive between 1 and ${ask.computed - 1}; to waive all, use Waive fully. ${waiveOk ? `${ask.computed - waive} days will still be recovered.` : ''}`}>
+            {(id) => <Input id={id} type="number" step="1" min="1" max={ask.computed - 1} value={f.waive} onChange={(e) => setF({ ...f, waive: e.target.value })} />}
+          </Field>
+        )}
         {ask.action === 'SET_DAYS' && <Field label="Days">{(id) => <Input id={id} type="number" step="0.25" min="0" value={f.days} onChange={(e) => setF({ ...f, days: e.target.value })} />}</Field>}
         {ask.action === 'ADD_LINE' && (
           <>

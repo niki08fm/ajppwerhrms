@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { addMonths, exitTaskTickSchema, exitWithdrawSchema, EXIT_CHECKLIST, formatYearMonth, resignSchema, settlementAdjustSchema, settlementProcessSchema, STEP, ymOf } from '@ajpwer/shared';
+import { addMonths, EXIT_REASONS, exitTaskTickSchema, exitWithdrawSchema, EXIT_CHECKLIST, formatYearMonth, resignSchema, settlementAdjustSchema, settlementProcessSchema, STEP, ymOf } from '@ajpwer/shared';
 import { audit, who } from '../utils/audit.js';
 import { fromDbDate, n, toDbDate } from '../utils/dbDates.js';
 import { AppError, notFound } from '../utils/errors.js';
@@ -7,7 +7,8 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 import { prisma } from '../config/db.js';
 import { assertSettlementEditable, currentSettlement, exitChecklist } from '../services/exit.service.js';
 import { getPeriod } from '../services/payroll.service.js';
-import { computeSettlementFor, upsertSettlement } from '../services/settlement.service.js';
+import { computeSettlementFor, noticePreview, upsertSettlement } from '../services/settlement.service.js';
+import { z } from 'zod';
 
 async function loadPerson(id) {
   const e = await prisma.employee.findFirst({ where: { id, deleted_at: null } });
@@ -61,6 +62,10 @@ export const getExit = asyncHandler(async (req, res) => {
       resigned_on: fromDbDate(e.resigned_on),
       last_day: lastDay,
       exit_reason: e.exit_reason,
+      designation: e.designation,
+      // The notice by the policy, and its line on the F&F as it stands (waived in full or part, or not).
+      notice: e.resigned_on && e.last_day ? await noticePreview(prisma, e.id, { reason: e.exit_reason ?? 'RESIGNATION', notice_date: fromDbDate(e.resigned_on), last_day: fromDbDate(e.last_day) }) : null,
+      notice_line: s ? [...(s.earnings ?? []), ...(s.deductions ?? [])].find((l) => l.code === 'NOTICE_RECOVERY' || l.code === 'NOTICE_PAY') ?? null : null,
       checklist: e.last_day ? await exitChecklist(prisma, e.id) : EXIT_CHECKLIST.map((t) => ({ ...t, done_at: null, done_by: null, note: null })),
       settlement: s
         ? {
@@ -280,4 +285,18 @@ export const adjustSettlement = asyncHandler(async (req, res) => {
   });
   const fresh = await upsertSettlement(prisma, e.id);
   res.json({ data: { net: n(fresh.net), adjustments: adj } });
+});
+
+/** What the notice would be for an exit being recorded or changed: days, short or not, and the amount. */
+export const previewNotice = asyncHandler(async (req, res) => {
+  const q = z
+    .object({
+      reason: z.enum(EXIT_REASONS),
+      notice_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      last_day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    })
+    .parse({ reason: req.query.reason, notice_date: req.query.notice_date, last_day: req.query.last_day || undefined });
+  const e = await loadPerson(req.params.id);
+  if (q.last_day && q.last_day < q.notice_date) throw new AppError('VALIDATION', 'The last day cannot be before the notice date.', 422, 'last_day');
+  res.json({ data: await noticePreview(prisma, e.id, q) });
 });

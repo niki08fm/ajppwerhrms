@@ -1,5 +1,5 @@
-import { formatINR, lastOfMonth, STEP, ymOf } from '@ajpwer/shared';
-import { baseMonthly, computeAnnualTax, computeSettlement, expandStructure, pickPolicy, settlementTaxable } from '../calculations/index.js';
+import { addDays, addMonths, formatINR, lastOfMonth, STEP, ymOf } from '@ajpwer/shared';
+import { baseMonthly, computeAnnualTax, computeNotice, computeSettlement, expandStructure, pickPolicy, settlementTaxable } from '../calculations/index.js';
 import { fromDbDate, n } from '../utils/dbDates.js';
 import { AppError } from '../utils/errors.js';
 import { computeMonths } from './attendance.service.js';
@@ -24,8 +24,10 @@ export async function computeSettlementFor(db, employeeId, opts = {}) {
   const ctx = await payContext(db, ym);
   if (!e.statutory) throw new AppError('VALIDATION', `${e.name} (${e.code}) has no statutory setup.`, 409);
   const full = expandStructure(components, salary.monthly_gross, ctcBasisOf(salary, components, e.statutory, ctx.rates));
-  // Gratuity follows the pay group's gratuity policy in force on the last day.
-  const gratuityRules = pickPolicy((await payGroupRules(db, e.pay_group_id)).policies, 'GRATUITY', lastDay)?.rules ?? null;
+  // Gratuity and the notice period follow the pay group's policies in force on the last day.
+  const groupPolicies = (await payGroupRules(db, e.pay_group_id)).policies;
+  const gratuityRules = pickPolicy(groupPolicies, 'GRATUITY', lastDay)?.rules ?? null;
+  const noticeRules = pickPolicy(groupPolicies, 'NOTICE_PERIOD', lastDay)?.rules ?? null;
 
   // The checklist, HR's adjustments so far, and how it is paid.
   const checklist = await exitChecklist(db, e.id);
@@ -52,6 +54,22 @@ export async function computeSettlementFor(db, employeeId, opts = {}) {
   ]);
   const submitted = opts.attendanceSubmitted ?? (!!period && (period.steps_submitted.includes(STEP.ATTENDANCE) || period.state !== 'DRAFT'));
 
+  // The notice: by the designation held when leaving. Unpaid absences inside it, if the policy
+  // does not count them as served, come from each month's attendance.
+  const exitReason = e.exit_reason ?? 'RESIGNATION';
+  const noticeDate = fromDbDate(e.resigned_on);
+  let unpaidAbsent = 0;
+  if (noticeRules?.unpaid_absence_not_served && noticeDate && noticeDate < lastDay) {
+    const from = noticeRules.counting === 'SAME_DAY' ? noticeDate : addDays(noticeDate, 1);
+    for (let m = ymOf(from); m <= ym; m = addMonths(m, 1)) {
+      const month = m === ym ? months : await computeMonths(db, [e], m);
+      for (const d of month.get(e.id)?.result.days ?? []) {
+        if (d.date >= from && d.date <= lastDay && d.status === 'ABSENT' && !(d.day_value > 0)) unpaidAbsent += 1;
+      }
+    }
+  }
+  const notice = noticeRules ? computeNotice({ reason: exitReason, designation: e.designation, notice_date: noticeDate, last_day: lastDay, rules: noticeRules, unpaid_absent_days: unpaidAbsent }) : null;
+
   const settlementInput = {
     employee: {
       joined_on: fromDbDate(e.joined_on),
@@ -69,7 +87,12 @@ export async function computeSettlementFor(db, employeeId, opts = {}) {
     },
     final_month_attendance_submitted: submitted,
     leave_payout: leavePayout,
-    exit_reason: e.exit_reason ?? 'RESIGNATION',
+    exit_reason: exitReason,
+    notice,
+    notice_rules: noticeRules,
+    notice_base: noticeRules?.base ?? 'GROSS',
+    notice_wages: noticeRules ? baseMonthly(noticeRules.base, full) : 0,
+    notice_divisor: noticeRules?.divisor ?? 30,
     held_pay: held.map((h) => ({ id: h.id, period_ym: h.period_ym, amount: n(h.amount), reason: h.hold.reason })),
     paid_separately: paidSeparately,
     adjustments,
@@ -117,3 +140,35 @@ export async function upsertSettlement(db, employeeId) {
 }
 
 export const monthOfLastDay = (d) => lastOfMonth(ymOf(d));
+
+/**
+ * The notice an exit would carry, before it is recorded: for the exit form. Unpaid absences
+ * inside the notice are not known yet, so they are not counted here; the F&F counts them.
+ */
+export async function noticePreview(db, employeeId, { reason, notice_date: noticeDate, last_day: lastDay }) {
+  const e = await db.employee.findUniqueOrThrow({ where: { id: employeeId }, include: { statutory: true } });
+  const date = lastDay ?? noticeDate;
+  const rules = pickPolicy((await payGroupRules(db, e.pay_group_id)).policies, 'NOTICE_PERIOD', date)?.rules ?? null;
+  if (!rules) return { policy: false, designation: e.designation };
+  const notice = computeNotice({ reason, designation: e.designation, notice_date: noticeDate, last_day: lastDay ?? noticeDate, rules });
+  const salary = await salaryOn(db, e.id, date);
+  let day = 0;
+  let wages = 0;
+  if (salary && e.statutory) {
+    const components = await structureComponents(db, salary.structure_id, date);
+    const ctx = await payContext(db, ymOf(date));
+    const full = expandStructure(components, salary.monthly_gross, ctcBasisOf(salary, components, e.statutory, ctx.rates));
+    wages = baseMonthly(rules.base, full);
+    day = Math.round(wages / rules.divisor);
+  }
+  return {
+    policy: true,
+    designation: e.designation,
+    ...notice,
+    day_amount: day,
+    // The same sum as the F&F line: wages × days ÷ divisor.
+    amount: notice.direction && notice.shortfall_days > 0 ? Math.round((wages * notice.shortfall_days) / rules.divisor) : 0,
+    base: rules.base,
+    divisor: rules.divisor,
+  };
+}
