@@ -26,12 +26,12 @@ export async function issueLetter(db, e, kind, { today, issue = true, actor, ip 
   const ref = `AJPWER/${kind.slice(0, 3)}/${date.slice(0, 4)}/${String(count + 1).padStart(5, '0')}`;
   // Experience and relieving letters list each designation held, from–to, and the total service.
   const exitLetter = kind === 'RELIEVING' || kind === 'EXPERIENCE';
-  const roles = exitLetter ? (await designationPeriods(db, e)).map((p) => ({ designation: p.designation, from: p.from, to: p.to })) : undefined;
+  const roles = exitLetter ? (await designationPeriods(db, e)).map((p) => ({ designation: p.designation, from: p.from, to: p.to, length: p.to ? tenure(p.from, p.to) : null })) : undefined;
   const service = exitLetter && e.joined_on ? tenure(fromDbDate(e.joined_on), fromDbDate(e.last_day) ?? date) : undefined;
   const snapshot = {
     ...(roles ? { roles, service } : {}),
     company: company ? { name: company.name, address: company.address } : null,
-    employee: { code: e.code, name: e.name, designation: e.designation, department: e.department.name, joined_on: fromDbDate(e.joined_on), last_day: fromDbDate(e.last_day), address: e.address },
+    employee: { code: e.code, name: e.name, gender: e.gender, resigned_on: fromDbDate(e.resigned_on), exit_reason: e.exit_reason, designation: e.designation, department: e.department.name, joined_on: fromDbDate(e.joined_on), last_day: fromDbDate(e.last_day), address: e.address },
     pay_group: e.pay_group.name,
     salary:
       cur && preview

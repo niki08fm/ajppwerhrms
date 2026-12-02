@@ -56,11 +56,13 @@ describe('Designations', () => {
     expect((await f.agent.post(`/api/v1/employees/${B()}/resign`).send({ resigned_on: '2026-08-01', last_day: '2026-08-31', exit_reason: 'RESIGNATION' })).status).toBe(200);
     const letter = await f.agent.post(`/api/v1/employees/${B()}/letters`).send({ kind: 'EXPERIENCE' });
     expect(letter.status, JSON.stringify(letter.body)).toBe(201);
-    expect(letter.body.data.snapshot.roles).toEqual([
+    expect(letter.body.data.snapshot.roles.map(({ designation, from, to }) => ({ designation, from, to }))).toEqual([
       { designation: 'Electrician', from: '2025-01-01', to: '2025-12-31' },
       { designation: 'Supervisor', from: '2026-01-01', to: '2026-05-31' },
       { designation: 'Project Manager', from: '2026-06-01', to: '2026-08-31' },
     ]);
+    // Each role's own length, both days counted.
+    expect(letter.body.data.snapshot.roles.map((r) => [r.length.years, r.length.months, r.length.days])).toEqual([[1, 0, 0], [0, 5, 0], [0, 3, 0]]);
     expect(letter.body.data.snapshot.service).toMatchObject({ years: 1, months: 8 });
     const after = (await f.agent.get(`/api/v1/employees/${B()}/journey`)).body.data;
     expect(after.events.at(-1)).toMatchObject({ kind: 'LAST_DAY', date: '2026-08-31' });
