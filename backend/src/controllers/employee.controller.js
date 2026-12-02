@@ -43,6 +43,8 @@ import { payContext } from '../services/payroll.service.js';
 import { ratesOn, regimesOn, salaryOn, structureComponents, holidaysBetween } from '../services/rules.service.js';
 import { ctcBasisOf, deleteSalary, editSalary, insertSalary, previewSalary, resolveMonthlyGross, salaryHistoryProtection } from '../services/salary.service.js';
 import { upsertSettlement } from '../services/settlement.service.js';
+import { canonicalDesignation, changeDesignation, employeeJourney } from '../services/designation.service.js';
+import { can } from '../middleware/auth.js';
 import { assertDepartmentAssignable } from '../services/department.service.js';
 
 const today = () => istDate(new Date());
@@ -248,6 +250,8 @@ async function addEmployee(req, b) {
     await assertAssignableGroup(tx,b.pay_group_id);
     await assertAssignableStructure(tx,b.salary.structure_id);
     await assertDepartmentAssignable(tx, b.department_id);
+    // The designation is matched to the Settings list (a new one is added to it).
+    b.designation = await canonicalDesignation(tx, b.designation);
     const code = await nextEmployeeCode(tx);
     const e = await tx.employee.create({
       data: {
@@ -282,6 +286,8 @@ async function addEmployee(req, b) {
       },
     });
     await markTask(tx, e.id, 'PAY', actor);
+    // The designation history starts on the joining date.
+    await tx.employeeDesignation.create({ data: { employee_id: e.id, designation: b.designation, valid_from: toDbDate(b.joined_on), created_by: actor } });
     await audit(tx, { actor, ip, action: 'employee.create', entity_type: 'employee', entity_id: e.id, detail: { code, name: b.name, status: b.status, by_role: req.admin.role } });
     return e;
   });
@@ -451,7 +457,7 @@ export const updateEmployee = asyncHandler(async (req, res) => {
   if (b.updated_at !== seen) {
     throw new AppError('STALE_UPDATE', 'Someone else changed this person since you opened the form. Reload to see their changes, then edit again.', 409);
   }
-  const { identity, updated_at: _u, pay_group_effective_from, ...core } = b;
+  const { identity, updated_at: _u, pay_group_effective_from, designation_effective_from, ...core } = b;
   // A pay group change is dated: it is applied below, not as a plain field.
   const { pay_group_id: _group, ...data } = core;
   const movingGroup = core.pay_group_id && core.pay_group_id !== e.pay_group_id;
@@ -463,6 +469,10 @@ export const updateEmployee = asyncHandler(async (req, res) => {
     const groupFrom = movingGroup ? await effectiveFrom(tx, pay_group_effective_from, { monthStart: true, field: 'pay_group_effective_from' }) : null;
     // Guard the concurrency check inside the transaction too.
     if (core.department_id !== undefined) await assertDepartmentAssignable(tx, core.department_id);
+    // A designation from the Settings list; a change is dated, so the history shows from–to.
+    const changingDesignation = core.designation !== undefined && core.designation.trim().toLowerCase() !== e.designation.trim().toLowerCase();
+    if (core.designation !== undefined) data.designation = core.designation = await canonicalDesignation(tx, core.designation);
+    const designationFrom = designation_effective_from ?? today();
     // The guarded write also claims the row when the only change is a dated pay group move.
     const n1 = await tx.employee.updateMany({ where: { id: e.id, deleted_at:null, updated_at: e.updated_at ?? undefined }, data: Object.keys(data).length ? data : { updated_at: new Date() } });
     if (n1.count === 0) throw new AppError('STALE_UPDATE', 'Someone else changed this person since you opened the form. Reload and try again.', 409);
@@ -472,8 +482,9 @@ export const updateEmployee = asyncHandler(async (req, res) => {
       await movePayGroup(tx, e, core.pay_group_id, groupFrom, actor);
       await audit(tx, { actor, ip, action: 'employee.pay_group_change', entity_type: 'employee', entity_id: e.id, detail: { from: e.pay_group_id, to: core.pay_group_id, effective_from: groupFrom } });
     }
-    if (core.designation !== undefined && core.designation !== e.designation) {
-      await audit(tx, { actor, ip, action: 'employee.designation_change', entity_type: 'employee', entity_id: e.id, detail: { from: e.designation, to: core.designation, effective_on: today() } });
+    if (changingDesignation) {
+      await changeDesignation(tx, e, core.designation, designationFrom, actor);
+      await audit(tx, { actor, ip, action: 'employee.designation_change', entity_type: 'employee', entity_id: e.id, detail: { from: e.designation, to: core.designation, effective_on: designationFrom } });
     }
     if (identity) {
       const idData = identityData(identity);
@@ -955,4 +966,13 @@ export const getLetter = asyncHandler(async (req, res) => {
 // Month helper for the UI (so the client never reads a clock for IST).
 export const getTodayMeta = asyncHandler(async (_req, res) => {
   res.json({ data: { today: today(), month: ymOf(today()), label: formatYearMonth(ymOf(today())) } });
+});
+
+/** The career journey: joining, designation periods and changes, salary revisions, pay group moves, exit. */
+export const getJourney = asyncHandler(async (req, res) => {
+  const e = await mustLoad(req.params.id);
+  const journey = await employeeJourney(prisma, e);
+  // Pay figures only for those who may see salaries.
+  if (!can(req, 'salary.read')) for (const ev of journey.events) { delete ev.monthly_gross; delete ev.from_gross; delete ev.to_gross; delete ev.change_pct; }
+  res.json({ data: journey });
 });

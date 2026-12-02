@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { requirePerm } from '../middleware/auth.js';
 import {previewDeletion,removeRecord} from '../controllers/record-deletion.controller.js';
+import * as designationController from '../controllers/designation.controller.js';
 import * as setupController from '../controllers/setup.controller.js';
 
 export const setupRouter = Router();
@@ -47,6 +48,10 @@ setupRouter.patch('/shifts/:id', requirePerm('setup.write'), setupController.upd
 setupRouter.get('/holidays', requirePerm('setup.read'), setupController.listHolidays);
 setupRouter.post('/holidays', requirePerm('setup.write'), setupController.createHoliday);
 setupRouter.delete('/holidays/:id', requirePerm('setup.write'), setupController.deleteHoliday);
+setupRouter.get('/designations', requirePerm('people.read'), designationController.listDesignations);
+setupRouter.post('/designations', requirePerm('setup.write'), designationController.createDesignation);
+setupRouter.patch('/designations/:id', requirePerm('setup.write'), designationController.renameDesignation);
+setupRouter.delete('/designations/:id', requirePerm('setup.write'), designationController.deleteDesignation);
 setupRouter.get('/departments', requirePerm('people.read'), setupController.listDepartments);
 setupRouter.post('/departments', requirePerm('setup.write'), setupController.createDepartment);
 setupRouter.patch('/departments/:id', requirePerm('setup.write'), setupController.updateDepartment);

@@ -31,8 +31,8 @@ export const getLookups = asyncHandler(async (_req, res) => {
       .then((rows) => [...new Map(rows.map((r) => [r.lineage_id, r]).reverse()).values()].map((r) => ({ id: r.lineage_id, name: r.name })).sort((a, b) => a.name.localeCompare(b.name))),
     prisma.project.findMany({ where: { deleted_at: null }, select: { id: true, code: true, name: true }, orderBy: { code: 'asc' } }),
     prisma.ptSlab.findMany({ where: { deleted_at: null }, distinct: ['state'], select: { state: true } }),
-    // Designations in use: suggestions for forms and the notice period policy.
-    prisma.employee.findMany({ where: { deleted_at: null }, distinct: ['designation'], select: { designation: true }, orderBy: { designation: 'asc' } }),
+    // The designations list in Settings: what forms and the notice period policy pick from.
+    prisma.designation.findMany({ where: { deleted_at: null }, select: { name: true }, orderBy: { name: 'asc' } }),
   ]);
   res.json({
     data: {
@@ -44,7 +44,7 @@ export const getLookups = asyncHandler(async (_req, res) => {
       projects,
       pt_states: [...new Set([...ptStates.map((p) => p.state), 'Delhi'])].sort(),
       states: INDIAN_STATES,
-      designations: designations.map((d) => d.designation).filter(Boolean),
+      designations: designations.map((d) => d.name),
       today: istDate(new Date()),
     },
   });

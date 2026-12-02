@@ -36,12 +36,12 @@ export function Dialog({ open, onOpenChange, title, description, children, foote
 }
 
 /** A side drawer — used only mid-task (correcting a day during a payroll run). */
-export function Drawer({ open, onOpenChange, title, description, children, footer }) {
+export function Drawer({ open, onOpenChange, title, description, children, footer, wide }) {
   return (
     <D.Root open={open} onOpenChange={onOpenChange}>
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-black/30" />
-        <D.Content className="fixed inset-y-0 right-0 z-50 flex w-full max-w-xl flex-col border-l bg-card shadow-2xl">
+        <D.Content className={cn('fixed inset-y-0 right-0 z-50 flex w-full flex-col border-l bg-card shadow-2xl', wide ? 'max-w-4xl' : 'max-w-xl')}>
           <div className="flex items-start justify-between gap-4 border-b px-5 py-4">
             <div>
               <D.Title className="font-display text-xl font-semibold">{title}</D.Title>

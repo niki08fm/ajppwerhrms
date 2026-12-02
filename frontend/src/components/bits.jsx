@@ -23,9 +23,10 @@ export function Mono({ children, className }) {
   return <span className={cn('font-mono text-[12.5px] tracking-normal', className)}>{children}</span>;
 }
 
-export function PersonLink({ id, name, code, tab }) {
+/** A person's name linking to their profile. `newTab` keeps the current page (e.g. payroll) where it is. */
+export function PersonLink({ id, name, code, tab, newTab }) {
   return (
-    <Link to={`/people/${id}${tab ? `?tab=${tab}` : ''}`} className="group inline-flex min-w-0 items-baseline gap-1.5 hover:underline">
+    <Link to={`/people/${id}${tab ? `?tab=${tab}` : ''}`} {...(newTab ? { target: '_blank', rel: 'noreferrer' } : {})} className="group inline-flex min-w-0 items-baseline gap-1.5 hover:underline">
       <span className="truncate font-medium">{name}</span>
       {code && <Mono className="text-muted-foreground group-hover:no-underline">{code}</Mono>}
     </Link>

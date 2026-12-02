@@ -40,6 +40,7 @@ employeesRouter.get('/:id/payslips', requirePerm('payroll.read'), employeeContro
 employeesRouter.get('/:id/payslips.zip', requirePerm('payroll.read', 'reports.export'), employeePayslipsZip);
 employeesRouter.get('/:id/leave-balances', requirePerm('attendance.read'), employeeController.getLeaveBalances);
 employeesRouter.get('/:id/timeline', requirePerm('people.read'), employeeController.getTimeline);
+employeesRouter.get('/:id/journey', requirePerm('people.read'), employeeController.getJourney);
 
 // ─── Onboarding ──────────────────────────────────────────────────────────────
 employeesRouter.post('/:id/onboarding/:task', requirePerm('people.write'), employeeController.updateOnboardingTask);

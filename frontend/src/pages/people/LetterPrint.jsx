@@ -8,6 +8,12 @@ import { PrintToolbar } from '@/components/PrintToolbar';
 import { hasPaise } from '@/components/people/SalaryDisplay';
 
 /** Printed from the letter's frozen snapshot — what was actually stated, not today's figures. */
+/** "3 years 2 months 5 days", leaving out parts that are zero. */
+export function experienceText(v) {
+  const part = (n, one) => (n ? `${n} ${one}${n === 1 ? '' : 's'}` : null);
+  return [part(v.years, 'year'), part(v.months, 'month'), part(v.days, 'day')].filter(Boolean).join(' ') || 'less than a day';
+}
+
 export default function LetterPrint() {
   const { employeeId, letterId } = useParams();
   const q = useQuery({ queryKey: ['letter', letterId], queryFn: () => api.get(`/employees/${employeeId}/letters/${letterId}`).then((r) => r.data) });
@@ -157,11 +163,44 @@ export default function LetterPrint() {
         {(kind === 'RELIEVING' || kind === 'EXPERIENCE') && (
           <>
             <h2 className="my-6 text-center font-display text-lg font-semibold">{kind === 'RELIEVING' ? 'Relieving letter' : 'Experience certificate'}</h2>
-            <p className="mt-3">
-              This is to certify that {s.employee.name} (employee code {s.employee.code}) was employed with us as {s.employee.designation} in the {s.employee.department} department from{' '}
-              {longDate(s.employee.joined_on)} to {longDate(s.employee.last_day ?? s.generated_on)}
-              {kind === 'RELIEVING' ? ', and has been relieved of their duties with effect from the close of that day.' : '.'}
-            </p>
+            {s.roles?.length > 1 ? (
+              <>
+                <p className="mt-3">
+                  This is to certify that {s.employee.name} (employee code {s.employee.code}) was employed with us in the {s.employee.department} department from {longDate(s.employee.joined_on)} to{' '}
+                  {longDate(s.employee.last_day ?? s.generated_on)}
+                  {kind === 'RELIEVING' ? ', and has been relieved of their duties with effect from the close of that day' : ''}. During this time they held the following positions:
+                </p>
+                <table className="mt-4 w-full border-collapse text-[14px]">
+                  <thead>
+                    <tr className="border-b text-left">
+                      <th className="py-1.5 pr-4 font-semibold">Designation</th>
+                      <th className="py-1.5 pr-4 font-semibold">From</th>
+                      <th className="py-1.5 font-semibold">To</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {s.roles.map((r) => (
+                      <tr key={`${r.designation}-${r.from}`} className="border-b">
+                        <td className="py-1.5 pr-4">{r.designation}</td>
+                        <td className="py-1.5 pr-4">{longDate(r.from)}</td>
+                        <td className="py-1.5">{longDate(r.to ?? s.employee.last_day ?? s.generated_on)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </>
+            ) : (
+              <p className="mt-3">
+                This is to certify that {s.employee.name} (employee code {s.employee.code}) was employed with us as {s.roles?.[0]?.designation ?? s.employee.designation} in the {s.employee.department} department from{' '}
+                {longDate(s.employee.joined_on)} to {longDate(s.employee.last_day ?? s.generated_on)}
+                {kind === 'RELIEVING' ? ', and has been relieved of their duties with effect from the close of that day.' : '.'}
+              </p>
+            )}
+            {s.service && (
+              <p className="mt-3">
+                Total experience with us: <strong>{experienceText(s.service)}</strong>.
+              </p>
+            )}
             <p className="mt-3">We wish them well in their future endeavours.</p>
           </>
         )}

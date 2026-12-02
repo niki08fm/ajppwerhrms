@@ -36,6 +36,7 @@ const LoanTypes = lazy(() => import('./pages/setup/LoanTypes'));
 const Calendar = lazy(() => import('./pages/setup/Calendar'));
 const Projects = lazy(() => import('./pages/setup/Projects'));
 const Departments = lazy(() => import('./pages/setup/Departments'));
+const Designations = lazy(() => import('./pages/setup/Designations'));
 const Audit = lazy(() => import('./pages/setup/Audit'));
 const ReportCenter = lazy(() => import('./pages/reports/ReportCenter'));
 const AnalysisCenter = lazy(() => import('./pages/reports/AnalysisCenter'));
@@ -152,6 +153,7 @@ export function App() {
                   <Route path="setup/calendar" element={<Calendar />} />
                   <Route path="setup/projects" element={<Projects />} />
                   <Route path="setup/departments" element={<Departments />} />
+                  <Route path="setup/designations" element={<Designations />} />
                   <Route path="audit" element={<Audit />} />
                   <Route path="setup/branch-logins" element={<BranchLogins />} />
                   <Route path="*" element={<NotFound />} />

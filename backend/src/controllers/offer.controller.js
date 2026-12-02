@@ -8,6 +8,7 @@ import { loadEmployee, markTask, nextEmployeeCode, onboardingView } from '../ser
 import { issueLetter } from '../services/letter.service.js';
 import { resolveMonthlyGross } from '../services/salary.service.js';
 import { lockAssignments, assertAssignableGroup, assertAssignableStructure } from '../services/master-data-lock.js';
+import { canonicalDesignation } from '../services/designation.service.js';
 import { assertDepartmentAssignable } from '../services/department.service.js';
 
 const today = () => istDate(new Date());
@@ -107,6 +108,8 @@ export const createOffer = asyncHandler(async (req, res) => {
     await assertAssignableGroup(tx, b.pay_group_id);
     await assertAssignableStructure(tx, b.structure_id);
     const dept = await assertDepartmentAssignable(tx, b.department_id);
+    // The designation is matched to the Settings list (a new one is added to it).
+    b.designation = await canonicalDesignation(tx, b.designation);
     const code = await nextEmployeeCode(tx);
     const e = await tx.employee.create({
       data: {

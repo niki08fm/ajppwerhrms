@@ -356,6 +356,8 @@ export const employeeUpdateSchema = employeeCoreSchema
     identity: employeeIdentitySchema.optional(),
     /** The 1st of the month a pay group change starts. Defaults to the first month not locked or paid. */
     pay_group_effective_from: isoDate.optional(),
+    /** The day a designation change takes effect. Defaults to today. */
+    designation_effective_from: isoDate.optional(),
     /** The updated_at the client last saw — rejected with 409 if it has moved */
     updated_at: z.string().nullable(),
   })

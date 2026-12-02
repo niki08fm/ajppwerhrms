@@ -13,6 +13,7 @@ import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select } from '@/components/ui/form';
 import { SalaryPreviewPanel, useSalaryPreview } from '@/components/people/SalaryPreview';
 import { agreement, SalaryAmountFields, StatutoryChoice } from '@/components/people/SalaryEntry';
+import { DesignationSelect } from '@/components/people/DesignationSelect';
 
 /*
  * The whole app for a branch login: add a new employee with everything at once (personal, job,
@@ -213,7 +214,9 @@ function AddEmployee({ onAdded, onShowList }) {
               </Select>
             )}
           </Field>
-          {text('designation', 'Designation', { required: true })}
+          <Field label="Designation" required error={errors.designation}>
+            {(id, inv) => <DesignationSelect id={id} invalid={inv} value={f.designation} onChange={(v) => set('designation', v)} />}
+          </Field>
           <Field label="Pay group" required error={errors.pay_group_id}>
             {(id) => (
               <Select id={id} value={f.pay_group_id} onChange={(e) => set('pay_group_id', e.target.value)}>

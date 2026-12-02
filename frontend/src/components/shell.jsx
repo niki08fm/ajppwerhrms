@@ -42,6 +42,7 @@ import {
   Workflow,
   X,
   KeyRound,
+  BadgeCheck,
 } from 'lucide-react';
 import { api } from '@/services/api';
 import { useOnline } from '@/hooks';
@@ -98,6 +99,7 @@ const MORE_TOOLS = [
 
 const SETTINGS = [
   { to: '/setup/departments', label: 'Departments', icon: <Users />, permission: 'people.read' },
+  { to: '/setup/designations', label: 'Designations', icon: <BadgeCheck />, permission: 'people.read' },
   { to: '/setup/pay-groups', label: 'Pay groups', icon: <Workflow /> },
   { to: '/setup/structures', label: 'Salary structures', icon: <Layers /> },
   { to: '/setup/policies', label: 'Policies', icon: <Scale /> },

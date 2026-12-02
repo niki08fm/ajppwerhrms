@@ -15,6 +15,7 @@ import { Checkbox, Dialog, TabsContent, TabsList, TabsRoot } from '@/components/
 import { SalaryPreviewPanel, useSalaryPreview } from '../../components/people/SalaryPreview';
 import { agreement, SalaryAmountFields, StatutoryChoice } from '../../components/people/SalaryEntry';
 import { hasPaise } from '../../components/people/SalaryDisplay';
+import { DesignationSelect } from '../../components/people/DesignationSelect';
 import { refreshEmployeePay } from '../../components/people/profile-tabs/SalaryHistory';
 
 export default function Offers() {
@@ -416,8 +417,8 @@ function IssueOfferDialog({ onClose }) {
               </Select>
             )}
           </Field>
-          <Field label="Designation" required>
-            {(id) => <Input id={id} value={f.designation} onChange={(e) => set('designation', e.target.value)} />}
+          <Field label="Designation" required error={errors.designation}>
+            {(id, inv) => <DesignationSelect id={id} invalid={inv} value={f.designation} onChange={(v) => set('designation', v)} />}
           </Field>
           <Field label="Pay group" required className="col-span-2" hint="Calendar, shift and attendance policies.">
             {(id) => (

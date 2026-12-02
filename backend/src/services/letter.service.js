@@ -2,6 +2,7 @@ import { audit } from '../utils/audit.js';
 import { fromDbDate, toDbDate } from '../utils/dbDates.js';
 import { asOfDate, markTask } from './employee.service.js';
 import { salaryOn } from './rules.service.js';
+import { designationPeriods, tenure } from './designation.service.js';
 import { previewSalary } from './salary.service.js';
 
 /**
@@ -23,7 +24,12 @@ export async function issueLetter(db, e, kind, { today, issue = true, actor, ip 
     : null;
   const count = await db.letter.count();
   const ref = `AJPWER/${kind.slice(0, 3)}/${date.slice(0, 4)}/${String(count + 1).padStart(5, '0')}`;
+  // Experience and relieving letters list each designation held, from–to, and the total service.
+  const exitLetter = kind === 'RELIEVING' || kind === 'EXPERIENCE';
+  const roles = exitLetter ? (await designationPeriods(db, e)).map((p) => ({ designation: p.designation, from: p.from, to: p.to })) : undefined;
+  const service = exitLetter && e.joined_on ? tenure(fromDbDate(e.joined_on), fromDbDate(e.last_day) ?? date) : undefined;
   const snapshot = {
+    ...(roles ? { roles, service } : {}),
     company: company ? { name: company.name, address: company.address } : null,
     employee: { code: e.code, name: e.name, designation: e.designation, department: e.department.name, joined_on: fromDbDate(e.joined_on), last_day: fromDbDate(e.last_day), address: e.address },
     pay_group: e.pay_group.name,

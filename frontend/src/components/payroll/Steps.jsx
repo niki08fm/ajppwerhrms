@@ -16,7 +16,7 @@ import { Card, CardHeader } from '@/components/ui/card';
 import { Field, Input, MoneyInput, Segmented, Select } from '@/components/ui/form';
 import { Checkbox, Dialog, Drawer, Menu } from '@/components/ui/overlay';
 import { CorrectionDrawer } from '../attendance/CorrectionDrawer';
-import { SettlementPanel } from '../../pages/people/SettlementStatement';
+import { ExitTab } from '../people/profile-tabs/Exit';
 import { heldMonthStatus, HoldDialog, ReleaseDialog } from './HoldDialogs';
 import { Reports } from './Reports';
 import { cachePayrollPeriod } from '@/utils/payroll-workflow';
@@ -285,7 +285,7 @@ export function StepJoiners({ ym, period, onNext }) {
                 {d.joiners.map((j) => (
                   <li key={j.employee.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                     <div className="min-w-48 flex-1">
-                      <PersonLink id={j.employee.id} name={j.employee.name} code={j.employee.code} tab="onboarding" />
+                      <PersonLink newTab id={j.employee.id} name={j.employee.name} code={j.employee.code} tab="onboarding" />
                       <div className="text-[12px] text-muted-foreground">
                         {j.employee.department} · joined {longDate(j.joined_on)} · {j.days_in_month} days this month
                       </div>
@@ -310,7 +310,7 @@ export function StepJoiners({ ym, period, onNext }) {
                 {d.leavers.map((l) => (
                   <li key={l.employee.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                     <div className="min-w-48 flex-1">
-                      <Link to={`/people/${l.employee.id}?tab=exit`} className="font-medium hover:underline">
+                      <Link to={`/people/${l.employee.id}?tab=exit`} target="_blank" rel="noreferrer" className="font-medium hover:underline">
                         {l.employee.name}
                       </Link>{' '}
                       <span className="font-mono text-[12px] text-muted-foreground">{l.employee.code}</span>
@@ -335,7 +335,7 @@ export function StepJoiners({ ym, period, onNext }) {
               <div className="flex flex-wrap gap-2 px-5 pb-4">
                 {d.pipeline.map((n) => (
                   <span key={n.employee.id} className="flex items-center gap-2 rounded-md border px-2.5 py-1 text-[14px]">
-                    <PersonLink id={n.employee.id} name={n.employee.name} tab="onboarding" /> <EmployeeStatusChip status={n.employee.status} />
+                    <PersonLink newTab id={n.employee.id} name={n.employee.name} tab="onboarding" /> <EmployeeStatusChip status={n.employee.status} />
                   </span>
                 ))}
               </div>
@@ -416,7 +416,7 @@ export function StepIssues({ ym, period, onNext }) {
                   <li key={`${r.employee_id}${r.kind}`} className="flex flex-wrap items-center gap-3 px-5 py-3">
                     <SeverityChip severity={r.severity} />
                     <div className="min-w-56 flex-1">
-                      <PersonLink id={r.employee_id} name={r.name} code={r.code} tab={r.fix_tab} />
+                      <PersonLink newTab id={r.employee_id} name={r.name} code={r.code} tab={r.fix_tab} />
                       <div className="text-[13px] text-muted-foreground">{r.message}</div>
                     </div>
                     <span className="flex flex-wrap gap-1.5">
@@ -536,7 +536,10 @@ export function StepHeld({ ym, period, onNext }) {
               return (
                 <li key={x.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                   <div className="min-w-56 flex-1">
-                    <PersonLink id={x.employee.id} name={x.employee.name} code={x.employee.code} tab="salary" />
+                    <span className="font-medium">{x.employee.name}</span> <span className="font-mono text-[12px] text-muted-foreground">{x.employee.code}</span>{' '}
+                    <a href={`/people/${x.employee.id}?tab=salary`} target="_blank" rel="noreferrer" className="text-[12px] text-primary hover:underline">
+                      profile ↗
+                    </a>
                     <div className="text-[13px] text-muted-foreground">
                       Held since {monthLabel(x.from_ym)} · {x.reason}
                     </div>
@@ -573,7 +576,7 @@ export function StepHeld({ ym, period, onNext }) {
           <div className="px-5 pb-3 text-[14px]">
             {d.held_back.map((x) => (
               <div key={x.employee.id} className="flex flex-wrap items-center gap-2 py-0.5">
-                <PersonLink id={x.employee.id} name={x.employee.name} code={x.employee.code} /> <span className="text-muted-foreground">— {x.reason}</span>
+                <PersonLink newTab id={x.employee.id} name={x.employee.name} code={x.employee.code} /> <span className="text-muted-foreground">— {x.reason}</span>
                 {!locked && (
                   <Button size="sm" variant="ghost" onClick={() => include.mutate(x.employee.id)}>
                     Include again
@@ -599,6 +602,14 @@ const MODES = [
   { value: 'SEPARATE', label: 'Paid separately' },
   { value: 'LATER', label: 'Later' },
 ];
+
+/** Someone's whole exit (details, checklist, notice, F&F, letters) inside the payroll, without leaving it. */
+function ExitInPlace({ employeeId }) {
+  const q = useQuery({ queryKey: ['employee', employeeId], queryFn: () => api.get(`/employees/${employeeId}`).then((r) => r.data) });
+  if (q.isLoading) return <SkeletonRows rows={6} />;
+  if (q.isError) return <ErrorState error={q.error} onRetry={() => q.refetch()} />;
+  return <ExitTab e={q.data} />;
+}
 
 export function StepFnf({ ym, period, onNext }) {
   const { can } = useSession();
@@ -679,9 +690,10 @@ export function StepFnf({ ym, period, onNext }) {
                   return (
                     <tr key={r.employee.id}>
                       <td>
-                        <Link to={`/people/${r.employee.id}?tab=exit`} className="font-medium hover:underline">
+                        {/* Opens the exit here, beside the payroll, instead of leaving it. */}
+                        <button type="button" className="font-medium text-left hover:underline" onClick={() => setEditing(r)}>
                           {r.employee.name}
-                        </Link>{' '}
+                        </button>{' '}
                         <span className="font-mono text-[12px] text-muted-foreground">{r.employee.code}</span>
                         <div className="text-[12px] text-muted-foreground">{r.employee.department}</div>
                       </td>
@@ -728,7 +740,7 @@ export function StepFnf({ ym, period, onNext }) {
                       </td>
                       <td className="text-right">
                         <Button size="sm" variant="outline" onClick={() => setEditing(r)}>
-                          Edit
+                          Open
                         </Button>
                       </td>
                     </tr>
@@ -759,10 +771,11 @@ export function StepFnf({ ym, period, onNext }) {
             refreshPeriod(qc, ym);
           }
         }}
-        title={editing ? `${editing.employee.name}'s F&F` : ''}
-        description={editing ? `${editing.employee.code} · last day ${longDate(editing.last_day)}` : ''}
+        wide
+        title={editing ? `${editing.employee.name} · exit and F&F` : ''}
+        description={editing ? `${editing.employee.code} · last day ${longDate(editing.last_day)}. Tick the checklist, waive notice or add lines here; close to come back to ${monthLabel(ym)}'s payroll.` : ''}
       >
-        {editing && <SettlementPanel employeeId={editing.employee.id} />}
+        {editing && <ExitInPlace employeeId={editing.employee.id} />}
       </Drawer>
       <Dialog className="payroll-dialog"
         open={!!separate}
@@ -1119,7 +1132,7 @@ function AdhocPeople({ item, text, canRemove, removing, onRemove, onClose }) {
                 {q.data.map((p) => (
                   <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-[14px]">
                     <span>
-                      <PersonLink id={p.id} name={p.name} code={p.code} />
+                      <PersonLink newTab id={p.id} name={p.name} code={p.code} />
                       <span className="block text-[12px] text-muted-foreground">{[p.pay_group, p.department].filter(Boolean).join(' · ')}</span>
                     </span>
                     <span className={cn('num', neg ? 'text-destructive' : 'text-success')}>

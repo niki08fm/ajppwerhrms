@@ -419,18 +419,9 @@ export function ExitDialog({ e, x, change, onClose }) {
           <Field
             label="Last working day"
             required
-            hint={f.exit_reason === 'RESIGNATION' && n?.policy && n.full_notice_last_day ? `Full notice ends ${longDate(n.full_notice_last_day)}` : undefined}
+            hint="The day they actually stop working. It goes on the relieving letter; any notice shortfall is waived on the F&F, not by moving this date."
           >
-            {(id) => (
-              <div className="flex flex-wrap items-center gap-2">
-                <Input id={id} type="date" className="w-auto" value={lastDay} disabled={termination && f.immediate} min={f.resigned_on} onChange={(ev) => setF({ ...f, last_day: ev.target.value })} />
-                {f.exit_reason === 'RESIGNATION' && n?.policy && n.full_notice_last_day && n.full_notice_last_day !== f.last_day && (
-                  <Button size="sm" variant="outline" onClick={() => setF({ ...f, last_day: n.full_notice_last_day })}>
-                    Serve full notice
-                  </Button>
-                )}
-              </div>
-            )}
+            {(id) => <Input id={id} type="date" value={lastDay} disabled={termination && f.immediate} min={f.resigned_on} onChange={(ev) => setF({ ...f, last_day: ev.target.value })} />}
           </Field>
           {n && lastDay && <NoticeSummary n={n} />}
           {preview.isError && <p className="text-[13px] text-destructive">{errorMessage(preview.error)}</p>}

@@ -24,7 +24,7 @@ import { Notice } from '@/components/states';
 import { Field, Input, MoneyInput, Select } from '@/components/ui/form';
 import { Switch } from '@/components/ui/overlay';
 import { LeaveExample, LeaveRulesForm } from './LeaveRulesForm';
-import { useLookups } from '@/hooks/useLookups';
+import { DesignationSelect } from '../people/DesignationSelect';
 
 export const DEFAULT_RULES = {
   ATTENDANCE: { standard_min: 540, half_day_min: 0, half_day_upto_min: 240, grace_min: 15 },
@@ -356,7 +356,6 @@ export function PolicyForm({ kind, rules, onChange }) {
 
 /** Notice days by designation, what a day is worth, and what each kind of exit does. */
 function NoticeRulesForm({ rules, set }) {
-  const { data: lk } = useLookups();
   const rows = rules.by_designation ?? [];
   const put = (next) => set({ by_designation: next });
   const toggles = [
@@ -408,7 +407,7 @@ function NoticeRulesForm({ rules, set }) {
               {rows.map((row, i) => (
                 <tr key={i}>
                   <td className="py-1 pr-3">
-                    <Input aria-label={`Designation ${i + 1}`} list="notice-designations" value={row.designation} onChange={(e) => put(rows.map((x, j) => (j === i ? { ...x, designation: e.target.value } : x)))} />
+                    <DesignationSelect id={`notice-designation-${i}`} value={row.designation} onChange={(v) => put(rows.map((x, j) => (j === i ? { ...x, designation: v } : x)))} />
                   </td>
                   <td className="py-1 pr-3">
                     <Input aria-label={`Notice days ${i + 1}`} type="number" min={0} max={365} className="w-28 num" value={row.days} onChange={(e) => put(rows.map((x, j) => (j === i ? { ...x, days: num(e.target.value) } : x)))} />
@@ -423,7 +422,6 @@ function NoticeRulesForm({ rules, set }) {
             </tbody>
           </table>
         )}
-        <datalist id="notice-designations">{(lk?.designations ?? []).map((d) => <option key={d} value={d} />)}</datalist>
         <Button variant="outline" size="sm" onClick={() => put([...rows, { designation: '', days: rules.default_days }])}>
           <Plus /> Add a designation
         </Button>

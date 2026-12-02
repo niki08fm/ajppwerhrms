@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardBody, CardHeader } from '@/components/ui/card';
 import { Field, Input, Select, Textarea } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
+import { DesignationSelect } from '../DesignationSelect';
 import { FaceRegistrationCard } from '@/components/people/FaceRegistrationCard';
 
 function describePolicy(kind, r) {
@@ -197,6 +198,7 @@ export function EditDialog({ e, onClose }) {
     address: e.address ?? '',
     blood_group: e.blood_group ?? '',
     designation: e.designation,
+    designation_from: lk?.today ?? new Date().toISOString().slice(0, 10),
     department_id: e.department.id,
     pay_group_id: e.pay_group.id,
     pan: '',
@@ -241,6 +243,8 @@ export function EditDialog({ e, onClose }) {
       const changedCore = Object.fromEntries(Object.entries(core).filter(([key, value]) => value !== (before[key] ?? (typeof value === 'string' ? '' : null))));
       return api.patch(`/employees/${e.id}`, {
         ...changedCore,
+        // A designation change is dated, so the journey and letters show from–to.
+        ...(changedCore.designation ? { designation_effective_from: f.designation_from } : {}),
         ...(Object.keys(identity).length ? { identity } : {}),
         updated_at: e.updated_at,
       });
@@ -283,13 +287,20 @@ export function EditDialog({ e, onClose }) {
           ['name', 'Full name'],
           ['phone', 'Phone'],
           ['email', 'Email'],
-          ['designation', 'Designation'],
           ['blood_group', 'Blood group'],
         ].map(([k, l]) => (
           <Field key={k} label={l} error={errors[k]}>
             {(id, inv) => <Input id={id} aria-invalid={inv} value={f[k]} onChange={(ev) => set(k, ev.target.value)} />}
           </Field>
         ))}
+        <Field label="Designation" error={errors.designation}>
+          {(id, inv) => <DesignationSelect id={id} invalid={inv} value={f.designation} onChange={(v) => set('designation', v)} />}
+        </Field>
+        {f.designation !== e.designation && (
+          <Field label="New designation from" error={errors.designation_effective_from} hint={`${e.designation} until the day before`}>
+            {(id) => <Input id={id} type="date" value={f.designation_from} onChange={(ev) => set('designation_from', ev.target.value)} />}
+          </Field>
+        )}
         <Field label="Date of birth" error={errors.dob}>
           {(id) => <Input id={id} type="date" value={f.dob} onChange={(ev) => set('dob', ev.target.value)} />}
         </Field>

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
 import { Dialog } from '@/components/ui/overlay';
 import { SalaryPreviewPanel, useSalaryPreview } from './SalaryPreview';
+import { DesignationSelect } from './DesignationSelect';
 import { agreement, SalaryAmountFields, StatutoryChoice } from './SalaryEntry';
 
 /** For people already on the payroll before this system. New hires go through offers. */
@@ -119,8 +120,8 @@ export function NewEmployeeDialog({ open, onOpenChange }) {
               </Select>
             )}
           </Field>
-          <Field label="Designation" required>
-            {(id) => <Input id={id} value={f.designation} onChange={(e) => set('designation', e.target.value)} />}
+          <Field label="Designation" required error={errors.designation}>
+            {(id, inv) => <DesignationSelect id={id} invalid={inv} value={f.designation} onChange={(v) => set('designation', v)} />}
           </Field>
           <Field label="Pay group" required hint="Calendar, weekly off, shift and attendance policies.">
             {(id) => (
